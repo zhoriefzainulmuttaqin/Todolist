@@ -1,5 +1,5 @@
-<section class="panel overflow-hidden" aria-label="Kalender tugas">
-    <header class="flex flex-wrap items-center justify-between gap-2 border-b border-line py-2 pr-2 pl-4">
+<section class="panel task-calendar" aria-label="Kalender tugas">
+    <header class="calendar-head">
         <h2 class="section-title">{{ $month->locale('id')->translatedFormat('F Y') }}</h2>
         <nav aria-label="Pindah bulan" class="flex items-center gap-1">
             <a class="btn btn-quiet btn-icon" data-nav data-focus-key="month-prev" aria-label="Bulan sebelumnya" title="Bulan sebelumnya"
@@ -11,7 +11,7 @@
         </nav>
     </header>
 
-    <div class="grid grid-cols-7 border-b border-line text-center text-[0.7rem] font-semibold text-muted sm:text-left sm:text-xs">
+    <div class="calendar-weekdays grid grid-cols-7 border-b border-line text-center text-[0.7rem] font-semibold text-muted sm:text-left sm:text-xs">
         @foreach (['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'] as $weekday)
             <div class="px-1 py-2 sm:px-3">{{ $weekday }}</div>
         @endforeach
@@ -26,17 +26,17 @@
                 $dayTasks = $groups->get($date->toDateString(), collect());
                 $dayUrl = route('tasks.index', ['view' => 'date', 'date' => $date->toDateString()] + $filterQuery);
             @endphp
-            <li class="calendar-day">
+            <li @class(['calendar-day', 'calendar-today' => $date->isSameDay($today)])>
                 <a class="calendar-date" href="{{ $dayUrl }}"
                    aria-label="{{ $date->locale('id')->translatedFormat('l, j F Y') }}, {{ $dayTasks->count() }} tugas"
                    @if($date->isSameDay($today)) aria-current="date" @endif>{{ $dayNumber }}</a>
                 @if ($dayTasks->isNotEmpty())
-                    <p class="mt-0.5 flex justify-center sm:hidden" aria-hidden="true"><span class="badge badge-good px-1.5 text-[0.65rem]">{{ $dayTasks->count() }}</span></p>
+                    <p class="mt-0.5 flex justify-center sm:hidden" aria-hidden="true"><span class="calendar-task-count">{{ $dayTasks->count() }}</span></p>
                     <ul class="mt-1 hidden gap-1 sm:grid">
                         @foreach ($dayTasks->take(3) as $task)
                             <li class="min-w-0">
                                 @can('update', $task)
-                                    <a class="calendar-event {{ $task->is_completed ? 'calendar-event-done' : '' }}" title="{{ $task->title }}" href="{{ route('tasks.edit', ['task' => $task, ...$displayQuery]) }}">{{ $task->title }}</a>
+                                    <a class="calendar-event {{ $task->is_completed ? 'calendar-event-done' : '' }}" title="{{ $task->title }}" href="{{ route('tasks.edit', ['task' => $task, ...$displayQuery, ...$filterQuery, 'from' => 'tasks']) }}">{{ $task->title }}</a>
                                 @else
                                     <span class="calendar-event {{ $task->is_completed ? 'calendar-event-done' : '' }}" title="{{ $task->title }}">{{ $task->title }}</span>
                                 @endcan

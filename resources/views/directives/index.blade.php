@@ -21,24 +21,47 @@
             @endcan
         </x-empty-state>
     @else
-        <ul class="grid gap-3 lg:grid-cols-2">
-            @foreach ($directives as $directive)
-                @php $isDone = $directive->tasks_count > 0 && $directive->completed_count === $directive->tasks_count; @endphp
-                <li class="min-w-0">
-                    <a href="{{ route('directives.show', $directive) }}" class="panel flex h-full flex-col p-5 transition hover:border-accent hover:shadow-sm">
-                        @if ($directive->project)
-                            <p class="eyebrow">{{ $directive->project }}</p>
-                        @endif
-                        <h2 class="section-title">{{ $directive->title }}</h2>
-                        <p class="mt-1.5 line-clamp-2 text-sm text-muted [overflow-wrap:anywhere]">{{ $directive->summary }}</p>
-                        <div class="mt-auto flex items-center gap-3 pt-5">
-                            <progress class="bar flex-1" value="{{ $directive->completed_count }}" max="{{ max(1, $directive->tasks_count) }}" aria-hidden="true"></progress>
-                            <span class="badge {{ $isDone ? 'badge-good' : '' }} tabular-nums">{{ $directive->completed_count }} dari {{ $directive->tasks_count }} selesai</span>
+        <section class="panel directory-panel" aria-label="Daftar arahan">
+            <div class="directory-heading">
+                <h2 class="section-title">Semua arahan</h2>
+                <span class="directory-count">{{ $directives->total() }}</span>
+            </div>
+            <ul class="rows">
+                @foreach ($directives as $directive)
+                    @php
+                        $isDone = $directive->tasks_count > 0 && $directive->completed_count === $directive->tasks_count;
+                        $canOpen = $directive->isPublished() || auth()->user()->can('tasks.create');
+                    @endphp
+                    <li class="min-w-0">
+                        <div class="directive-entry">
+                            <span class="management-icon" aria-hidden="true"><x-icon name="file" /></span>
+                            <div class="min-w-0">
+                                @if ($directive->project)
+                                    <p class="directive-project">{{ $directive->project }}</p>
+                                @endif
+                                <h3 class="section-title">
+                                    @if ($canOpen)
+                                        <a href="{{ route('directives.show', $directive) }}">{{ $directive->title }}</a>
+                                    @else
+                                        {{ $directive->title }}
+                                    @endif
+                                </h3>
+                                <p class="mt-1 line-clamp-2 text-sm text-muted [overflow-wrap:anywhere]">{{ $directive->summary }}</p>
+                            </div>
+                            <div class="directive-state">
+                                @if ($directive->isPublished())
+                                    <span class="text-xs font-medium tabular-nums {{ $isDone ? 'text-accent' : 'text-muted' }}">{{ $directive->completed_count }} dari {{ $directive->tasks_count }} selesai</span>
+                                    <progress class="bar" value="{{ $directive->completed_count }}" max="{{ max(1, $directive->tasks_count) }}" aria-hidden="true"></progress>
+                                @else
+                                    <span class="badge badge-warn">Draf</span>
+                                @endif
+                            </div>
+                            @if ($canOpen)<x-icon name="chevron-right" class="directory-chevron" />@endif
                         </div>
-                    </a>
-                </li>
-            @endforeach
-        </ul>
+                    </li>
+                @endforeach
+            </ul>
+        </section>
     @endif
     @if ($directives->hasPages())<div class="mt-5">{{ $directives->links() }}</div>@endif
 @endsection

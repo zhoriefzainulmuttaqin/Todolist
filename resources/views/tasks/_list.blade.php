@@ -1,34 +1,50 @@
 @php
-    $filterQuery = array_filter(['filter' => $filter === 'all' ? null : $filter, 'q' => $search], fn ($value) => $value !== null && $value !== '');
-    $clearSearchUrl = route('tasks.index', $displayQuery + ($filter === 'all' ? [] : ['filter' => $filter]));
+    $clearSearchUrl = route('tasks.index', $displayQuery + array_diff_key($filterQuery, ['q' => true]));
 @endphp
 
-<section class="mb-5 flex items-center gap-3" aria-label="Progres tugas">
-    <progress class="bar flex-1" value="{{ $progress }}" max="100" aria-label="Progres keseluruhan">{{ $progress }}%</progress>
-    <p class="text-xs font-medium text-muted tabular-nums">{{ $counts['completed'] }}/{{ $counts['all'] }} selesai · {{ $progress }}%</p>
-</section>
+<div class="task-overview">
+    <nav class="task-counts" aria-label="Saring berdasarkan status">
+        @foreach (['all' => ['Semua', 'list-checks'], 'active' => ['Aktif', 'board'], 'completed' => ['Selesai', 'check']] as $key => [$label, $icon])
+            <a data-nav data-focus-key="filter-{{ $key }}" class="task-metric" data-metric="{{ $key }}" @if ($filter === $key) aria-current="true" @endif
+               href="{{ route('tasks.index', $displayQuery + array_replace($filterQuery, ['filter' => $key === 'all' ? null : $key])) }}">
+                <span class="metric-label"><x-icon :name="$icon" />{{ $label }}</span>
+                <strong>{{ $counts[$key] }}</strong>
+            </a>
+        @endforeach
+    </nav>
+    <section class="task-progress" aria-label="Progres tugas">
+        <div><span class="metric-label">Progres</span><strong>{{ $progress }}%</strong></div>
+        <progress class="bar" value="{{ $progress }}" max="100" aria-label="Progres keseluruhan">{{ $progress }}%</progress>
+    </section>
+</div>
 
-<section class="mb-4 flex flex-wrap items-center gap-2" aria-label="Pengaturan tampilan tugas">
-    <nav class="tabs max-sm:w-full" aria-label="Saring berdasarkan status">
-        @foreach (['all' => 'Semua', 'active' => 'Aktif', 'completed' => 'Selesai'] as $key => $label)
-            <a data-nav data-focus-key="filter-{{ $key }}" class="tab" @if ($filter === $key) aria-current="true" @endif
-               href="{{ route('tasks.index', $displayQuery + array_replace($filterQuery, ['filter' => $key === 'all' ? null : $key])) }}">{{ $label }} <span class="tab-count">{{ $counts[$key] }}</span></a>
-        @endforeach
-    </nav>
-    <nav class="tabs max-sm:w-full" aria-label="Tampilan tugas">
+<section class="task-toolbar" aria-label="Pengaturan tampilan tugas">
+    <nav class="task-layouts" aria-label="Tampilan tugas">
         @foreach (['list' => ['List', 'list'], 'board' => ['Board', 'board'], 'calendar' => ['Kalender', 'calendar'], 'table' => ['Tabel', 'table']] as $mode => [$label, $icon])
-            <a class="tab" @if ($layout === $mode) aria-current="true" @endif title="{{ $label }}"
-               href="{{ route('tasks.index', $agendaQuery + $filterQuery + ($mode === 'list' ? [] : ['layout' => $mode]) + ($mode === 'calendar' && $month ? ['month' => $month->format('Y-m')] : [])) }}"><x-icon :name="$icon" /><span class="max-[26rem]:sr-only">{{ $label }}</span></a>
+            <a class="task-layout" @if ($layout === $mode) aria-current="true" @endif title="{{ $label }}"
+               href="{{ route('tasks.index', $agendaQuery + $filterQuery + ($mode === 'list' ? [] : ['layout' => $mode]) + ($mode === 'calendar' && $month ? ['month' => $month->format('Y-m')] : [])) }}"><x-icon :name="$icon" /><span>{{ $label }}</span></a>
         @endforeach
     </nav>
-    <form method="GET" action="{{ route('tasks.index') }}" data-search role="search" class="w-full lg:ml-auto lg:w-60">
+    <form method="GET" action="{{ route('tasks.index') }}" data-search role="search" class="task-search">
         @foreach ($displayQuery as $field => $value)
             <input type="hidden" name="{{ $field }}" value="{{ $value }}">
         @endforeach
         @if ($filter !== 'all')<input type="hidden" name="filter" value="{{ $filter }}">@endif
-        <div class="input-wrap">
+        @if ($picOptions->isNotEmpty() || $pic !== null)
+            <label class="sr-only" for="task-pic-filter">Saring menurut PIC</label>
+            <select id="task-pic-filter" name="pic" class="input">
+                <option value="">Semua PIC</option>
+                @if ($pic !== null && ! $picOptions->contains('id', $pic))
+                    <option value="{{ $pic }}" selected>PIC terpilih</option>
+                @endif
+                @foreach ($picOptions as $picOption)
+                    <option value="{{ $picOption->id }}" @selected($pic === $picOption->id)>{{ $picOption->name }}</option>
+                @endforeach
+            </select>
+        @endif
+        <div class="input-wrap min-w-0 flex-1">
             <x-icon name="search" />
-            <input class="input" type="search" name="q" value="{{ $search }}" placeholder="Cari tugas atau PIC" aria-label="Cari tugas atau PIC" enterkeyhint="search">
+            <input class="input" type="search" name="q" value="{{ $search }}" placeholder="Cari tugas" aria-label="Cari tugas atau PIC" enterkeyhint="search">
             <button type="submit" class="btn btn-quiet btn-icon input-action" aria-label="Cari" title="Cari" data-focus-key="search"><x-icon name="chevron-right" /></button>
         </div>
     </form>
@@ -43,6 +59,8 @@
 
 @if ($layout === 'calendar')
     @include('tasks.layouts.calendar')
+@elseif ($layout === 'board')
+    @include('tasks.layouts.board')
 @elseif ($tasks->isEmpty())
     @php
         $emptyTitle = $search !== '' ? 'Tidak ada hasil' : match ($filter) {
@@ -67,8 +85,6 @@
             Tugas yang Anda selesaikan akan muncul di sini.
         @endif
     </x-empty-state>
-@elseif ($layout === 'board')
-    @include('tasks.layouts.board')
 @elseif ($layout === 'table')
     @include('tasks.layouts.table')
 @else
@@ -80,14 +96,14 @@
                         @if ($day === 'overdue')
                             <x-icon name="alert" />Terlambat
                         @elseif ($agenda === 'upcoming')
-                            <a class="link" href="{{ route('tasks.index', ['view' => 'date', 'date' => $day]) }}">{{ $dayTasks->first()->due_date->locale('id')->translatedFormat('l, j F Y') }}</a>
+                            <a class="link" href="{{ route('tasks.index', ['view' => 'date', 'date' => $day] + $filterQuery) }}">{{ $dayTasks->first()->due_date->locale('id')->translatedFormat('l, j F Y') }}</a>
                         @else
                             Tenggat hari ini
                         @endif
                         <span class="badge">{{ $dayTasks->count() }}</span>
                     </h2>
                 @endif
-                <ul class="panel rows overflow-hidden">
+                <ul class="panel rows task-list-rows">
                     @foreach ($dayTasks as $task)
                         @include('tasks._row', ['onDashboard' => true])
                     @endforeach
@@ -101,11 +117,9 @@
     <div class="mt-5">{{ $tasks->links() }}</div>
 @endif
 
-@if ($agenda === 'all' && $layout !== 'calendar' && $counts['completed'] > 0)
-    @can('tasks.delete')
-        <form method="POST" action="{{ route('tasks.clear') }}" data-ajax data-success="Tugas selesai dibersihkan" data-confirm="Hapus semua tugas selesai? Tindakan ini tidak dapat dibatalkan." data-confirm-label="Hapus semua" class="mt-4 flex justify-end">
-            @csrf @method('DELETE')
-            <button type="submit" class="btn btn-quiet btn-danger"><x-icon name="trash" />Bersihkan {{ $counts['completed'] }} tugas selesai</button>
-        </form>
-    @endcan
+@if ($archiveCount > 0)
+    <form method="POST" action="{{ route('tasks.clear', $displayQuery + $filterQuery) }}" data-confirm="Arsipkan {{ $archiveCount }} tugas selesai dalam tampilan ini? Tugas dapat dipulihkan dari Arsip." data-confirm-label="Arsipkan" class="mt-4 flex justify-end">
+        @csrf @method('DELETE')
+        <button type="submit" class="btn btn-quiet"><x-icon name="inbox" />Arsipkan {{ $archiveCount }} tugas selesai</button>
+    </form>
 @endif

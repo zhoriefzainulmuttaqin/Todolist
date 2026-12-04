@@ -8,8 +8,12 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['user_id', 'title', 'description', 'priority', 'category', 'source', 'due_date', 'is_completed', 'directive_id', 'stage', 'assignee'])]
+#[Fillable([
+    'user_id', 'title', 'description', 'priority', 'category', 'source', 'due_date',
+    'is_completed', 'directive_id', 'stage', 'assignee', 'status', 'assigned_user_id',
+])]
 class Task extends Model
 {
     /** @use HasFactory<TaskFactory> */
@@ -17,11 +21,48 @@ class Task extends Model
 
     public const PRIORITIES = ['low', 'medium', 'high'];
 
+    public const STATUS_TODO = 'todo';
+
+    public const STATUS_IN_PROGRESS = 'in_progress';
+
+    public const STATUS_WAITING = 'waiting';
+
+    public const STATUS_DONE = 'done';
+
+    public const STATUSES = [self::STATUS_TODO, self::STATUS_IN_PROGRESS, self::STATUS_WAITING, self::STATUS_DONE];
+
+    public const STATUS_LABELS = [
+        self::STATUS_TODO => 'Belum dikerjakan',
+        self::STATUS_IN_PROGRESS => 'Dikerjakan',
+        self::STATUS_WAITING => 'Menunggu',
+        self::STATUS_DONE => 'Selesai',
+    ];
+
+    protected $attributes = [
+        'status' => self::STATUS_TODO,
+        'is_completed' => false,
+        'priority' => 'medium',
+        'source' => 'manual',
+    ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (Task $task): void {
+            if ($task->isDirty('status')) {
+                $task->is_completed = $task->status === self::STATUS_DONE;
+            } elseif ($task->isDirty('is_completed')) {
+                $task->status = $task->is_completed ? self::STATUS_DONE : self::STATUS_TODO;
+            }
+        });
+    }
+
     protected function casts(): array
     {
         return [
             'due_date' => 'date',
             'is_completed' => 'boolean',
+            'archived_at' => 'datetime',
+            'assigned_user_id' => 'integer',
         ];
     }
 
@@ -30,14 +71,34 @@ class Task extends Model
         return $this->belongsTo(User::class);
     }
 
-    /** Users with `tasks.view-all` see everything; everyone else only their own tasks. */
+    public function assignedUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'assigned_user_id');
+    }
+
+    public function activities(): HasMany
+    {
+        return $this->hasMany(TaskActivity::class);
+    }
+
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->whereNull('archived_at');
+    }
+
     public function scopeVisibleTo(Builder $query, ?User $user): Builder
     {
-        if ($user?->can('tasks.view-all')) {
+        if (! $user) {
+            return $query->whereKey(0);
+        }
+
+        if ($user->can('tasks.view-all')) {
             return $query;
         }
 
-        return $query->where('user_id', $user?->id ?? 0);
+        return $query->where(fn (Builder $query): Builder => $query
+            ->where('user_id', $user->id)
+            ->orWhere(fn (Builder $assigned): Builder => $assigned->active()->where('assigned_user_id', $user->id)));
     }
 
     public function toMcpArray(): array
@@ -53,6 +114,8 @@ class Task extends Model
             'directive_id' => $this->directive_id,
             'due_date' => $this->due_date?->toDateString(),
             'is_completed' => $this->is_completed,
+            'status' => $this->status,
+            'assigned_user_id' => $this->assigned_user_id,
         ];
     }
 }

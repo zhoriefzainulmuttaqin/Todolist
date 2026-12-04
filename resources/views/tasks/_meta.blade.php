@@ -2,7 +2,10 @@
     $overdue = $task->due_date && ! $task->is_completed && $task->due_date->toDateString() < now('Asia/Jakarta')->toDateString();
 @endphp
 <div class="task-meta">
-    @if ($task->assignee)<span class="meta"><x-icon name="user" />PIC {{ $task->assignee }}</span>@endif
+    @if ($name = $task->assignedUser?->name ?? $task->assignee)<span class="meta"><x-icon name="user" />PIC {{ $name }}</span>@endif
+    @if (! ($inBoard ?? false) && in_array($task->status, ['in_progress', 'waiting'], true))
+        <span class="task-status" data-status="{{ $task->status }}">{{ \App\Models\Task::STATUS_LABELS[$task->status] }}</span>
+    @endif
     @if ($task->due_date)
         <span class="meta {{ $overdue ? 'badge badge-danger' : '' }}"><x-icon name="calendar" /><span class="sr-only">Tenggat</span><time datetime="{{ $task->due_date->toDateString() }}">{{ $task->due_date->locale('id')->translatedFormat('d M Y') }}</time>{{ $overdue ? ' · lewat' : '' }}</span>
     @endif
@@ -13,7 +16,7 @@
     @endif
     @if ($onDashboard)
         @if ($task->category)<span class="meta"><x-icon name="tag" />{{ $task->category }}</span>@endif
-        @if ($task->source === 'ai')<span class="badge badge-good"><x-icon name="sparkles" class="size-3" />AI</span>@endif
+        @if ($task->source === 'ai')<span class="badge"><x-icon name="sparkles" class="size-3" />AI</span>@endif
         @if ($task->directive_id && $task->user_id === auth()->id())
             <a class="meta link" href="{{ route('directives.show', $task->directive_id) }}"><x-icon name="file" />Lihat arahan</a>
         @endif

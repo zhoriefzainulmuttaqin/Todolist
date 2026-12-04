@@ -24,6 +24,7 @@ class DirectiveFactory extends Factory
             'title' => fake()->sentence(),
             'summary' => fake()->paragraph(),
             'questions' => [],
+            'published_at' => now(),
         ];
     }
 }

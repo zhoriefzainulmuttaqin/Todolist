@@ -2,9 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Models\Directive;
+use App\Models\Task;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 class DirectiveIntakeTest extends TestCase
@@ -17,7 +20,7 @@ class DirectiveIntakeTest extends TestCase
         $this->seed(RolesAndPermissionsSeeder::class);
     }
 
-    public function test_http_mcp_saves_one_grouped_checklist_and_api_retry_reuses_it(): void
+    public function test_http_mcp_stages_one_owner_only_draft_and_api_retry_reuses_it(): void
     {
         $user = User::factory()->create()->assignRole('user');
         $token = $user->issueApiToken();
@@ -45,26 +48,30 @@ class DirectiveIntakeTest extends TestCase
             'id' => 3,
             'method' => 'tools/call',
             'params' => ['name' => 'save_directive', 'arguments' => $this->directive()],
-        ])->assertOk()->assertJsonPath('result.structuredContent.created_count', 2);
+        ])->assertOk()
+            ->assertJsonPath('result.structuredContent.created_count', 0)
+            ->assertJsonPath('result.structuredContent.status', 'draft');
 
         $id = $result->json('result.structuredContent.id');
 
         $this->withToken($token)->postJson('/api/ai/directives', $this->directive())
             ->assertOk()
             ->assertJsonPath('id', $id)
-            ->assertJsonPath('created_count', 0);
+            ->assertJsonPath('created_count', 0)
+            ->assertJsonPath('status', 'draft');
 
         $this->assertDatabaseCount('directives', 1);
-        $this->assertDatabaseCount('tasks', 2);
-        $this->assertDatabaseHas('tasks', [
-            'directive_id' => $id, 'user_id' => $user->id, 'assignee' => 'Maya', 'stage' => 'Tahap 1',
-        ]);
+        $this->assertDatabaseCount('tasks', 0);
+        $this->app['auth']->forgetGuards();
+        $this->postJson("/directives/{$id}/publish", ['version' => 1])->assertUnauthorized();
+        $this->assertSame(url("/directives/{$id}/review"), $result->json('result.structuredContent.url'));
 
-        $this->actingAs($user)->get("/directives/{$id}")
-            ->assertOk()->assertSeeInOrder(['Rangkuman', 'Data awal belum lengkap', 'Tahap 1', 'Maya', '02 Des 2026', 'Dua laporan', 'Perlu dikonfirmasi']);
+        $this->actingAs($user)->get("/directives/{$id}/review")
+            ->assertOk()->assertSeeInOrder(['Rangkuman', 'Data awal belum lengkap', 'Periode awal perlu dipastikan', 'Tahap 1', 'Maya', 'Dua laporan']);
 
         $other = User::factory()->create()->assignRole('user');
-        $this->actingAs($other)->get("/directives/{$id}")->assertNotFound();
+        $this->actingAs($other)->get("/directives/{$id}/review")->assertNotFound();
+        $this->postJson("/directives/{$id}/publish", ['version' => 1])->assertNotFound();
     }
 
     public function test_api_rejects_missing_authorization_and_invalid_batches_without_partial_writes(): void
@@ -92,20 +99,21 @@ class DirectiveIntakeTest extends TestCase
             ->assertOk()
             ->assertJsonFragment(['operationId' => 'saveDirective'])
             ->assertJsonFragment(['scheme' => 'bearer'])
-            ->assertJsonFragment(['required' => ['title', 'stage']]);
+            ->assertJsonFragment(['required' => ['title', 'stage']])
+            ->assertJsonPath('components.schemas.SavedDirective.properties.status.enum', ['draft', 'published']);
 
         $user = User::factory()->create()->assignRole('user');
         $token = $user->issueApiToken();
 
         $result = $this->withToken($token)->postJson('/api/ai/directives', $this->directive())
-            ->assertCreated()->assertJsonPath('created_count', 2);
+            ->assertCreated()->assertJsonPath('created_count', 0)->assertJsonPath('status', 'draft');
 
-        $this->assertSame(route('directives.show', $result->json('id')), $result->json('url'));
+        $this->assertSame(url('/directives/'.$result->json('id').'/review'), $result->json('url'));
         $user->issueApiToken();
         $this->postJson('/api/ai/directives', $this->directive())->assertUnauthorized();
     }
 
-    public function test_paste_import_accepts_fenced_json_and_tasks_are_checkable(): void
+    public function test_fenced_paste_publishes_only_selected_edited_tasks_after_confirmation(): void
     {
         $user = User::factory()->create()->assignRole('user');
         $this->actingAs($user)->from('/directives/import')
@@ -113,13 +121,276 @@ class DirectiveIntakeTest extends TestCase
 
         $json = json_encode($this->directive(), JSON_THROW_ON_ERROR);
         $result = $this->post('/directives/import', ['payload' => "\x60\x60\x60json\n{$json}\n\x60\x60\x60"])->assertRedirect();
-        $location = $result->headers->get('Location');
+        $directive = $user->directives()->firstOrFail();
+        $location = "/directives/{$directive->id}";
+        $result->assertRedirect($location.'/review');
+        $this->assertDatabaseCount('tasks', 0);
+        $this->get($location.'/review?edit=1')->assertOk()
+            ->assertSee('name="tasks[0][selected]"', false)
+            ->assertSee('Simpan dan tinjau');
+
+        $draft = $this->editableDirective();
+        $draft['title'] = 'Rekonsiliasi tahap pertama';
+        $draft['tasks'][0]['title'] = 'Cocokkan mutasi bank';
+        $draft['tasks'][1]['selected'] = false;
+        $this->patch($location.'/review', $draft)->assertRedirect($location.'/review');
+        $this->post('/directives/import', ['payload' => $json])->assertRedirect($location.'/review');
+        $this->assertDatabaseCount('tasks', 0);
+        $this->get($location.'/review')->assertOk()->assertSee('Cocokkan mutasi bank')->assertSee('Tidak disertakan');
+
+        $this->post($location.'/publish', ['version' => 2])->assertRedirect($location);
         $task = $user->tasks()->firstOrFail();
+        $this->assertDatabaseCount('tasks', 1);
+        $this->assertDatabaseHas('tasks', [
+            'id' => $task->id, 'directive_id' => $directive->id, 'title' => 'Cocokkan mutasi bank',
+            'assignee' => 'Maya', 'stage' => 'Tahap 1', 'source' => 'ai',
+        ]);
+        $this->assertDatabaseHas('task_activities', ['task_id' => $task->id, 'channel' => 'web', 'action' => 'created']);
 
         $this->from($location)->patch(route('tasks.toggle', $task))->assertRedirect($location);
-        $this->get($location)->assertSee('1 dari 2 selesai');
-        $this->get('/directives')->assertSee('Rekonsiliasi dana B2B');
+        $this->get($location)->assertSee('1 dari 1 selesai')->assertSee('02 Des 2026');
+        $this->get('/directives')->assertSee('Rekonsiliasi tahap pertama');
         $this->get('/directives/import')->assertSee('Salin prompt');
+    }
+
+    public function test_stale_draft_requests_cannot_overwrite_or_duplicate_published_tasks(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $token = $user->issueApiToken();
+        $id = $this->withToken($token)->postJson('/api/ai/directives', $this->directive())->assertCreated()->json('id');
+        $this->actingAs($user)->patch("/directives/{$id}/review", $this->editableDirective())
+            ->assertRedirect("/directives/{$id}/review");
+
+        $this->patchJson("/directives/{$id}/review", ['title' => 'Perubahan usang'] + $this->editableDirective())->assertConflict();
+        $this->postJson("/directives/{$id}/publish", ['version' => 1])->assertConflict();
+        $this->assertDatabaseCount('tasks', 0);
+
+        $this->post("/directives/{$id}/publish", ['version' => 2])->assertRedirect("/directives/{$id}");
+        $this->post("/directives/{$id}/publish", ['version' => 2])->assertRedirect("/directives/{$id}");
+        $this->withToken($token)->postJson('/api/ai/directives', $this->directive())
+            ->assertOk()->assertJsonPath('id', $id)->assertJsonPath('status', 'published')->assertJsonPath('created_count', 0);
+
+        $this->assertDatabaseCount('directives', 1);
+        $this->assertDatabaseCount('tasks', 2);
+        $this->assertDatabaseHas('directives', ['id' => $id, 'title' => 'Rekonsiliasi dana B2B', 'intake_channel' => 'api']);
+    }
+
+    public function test_invalid_draft_edits_leave_the_previously_reviewable_batch_intact(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $this->actingAs($user)->post('/directives/import', ['payload' => json_encode($this->directive(), JSON_THROW_ON_ERROR)]);
+        $id = $user->directives()->firstOrFail()->id;
+        $draft = $this->editableDirective();
+        $draft['tasks'][0]['title'] = 'Perubahan yang belum valid';
+        $draft['tasks'][1]['due_date'] = '2026-02-30';
+
+        $this->patchJson("/directives/{$id}/review", $draft)
+            ->assertUnprocessable()->assertJsonValidationErrors('tasks.1.due_date');
+
+        $this->assertDatabaseCount('tasks', 0);
+        $this->post("/directives/{$id}/publish", ['version' => 1])->assertRedirect("/directives/{$id}");
+        $this->assertDatabaseHas('tasks', ['directive_id' => $id, 'title' => 'Cocokkan mutasi']);
+        $this->assertDatabaseMissing('tasks', ['directive_id' => $id, 'title' => 'Perubahan yang belum valid']);
+    }
+
+    public function test_revision_keeps_retained_task_progress_and_archives_a_deselected_task(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $assignee = User::factory()->create()->assignRole('user');
+        $directive = Directive::factory()->create(['user_id' => $user->id, 'title' => 'Arahan terbit']);
+        $retained = Task::factory()->create([
+            'user_id' => $user->id, 'directive_id' => $directive->id, 'title' => 'Cocokkan mutasi', 'stage' => 'Tahap 1',
+        ]);
+        $removed = Task::factory()->create([
+            'user_id' => $user->id, 'directive_id' => $directive->id, 'title' => 'Susun laporan Seller', 'stage' => 'Dua laporan',
+        ]);
+        $location = "/directives/{$directive->id}";
+        $this->actingAs($user)->get($location)->assertOk()->assertSee('Arahan terbit');
+        $this->post($location.'/revision')->assertRedirect($location.'/review');
+        $retained->forceFill(['assigned_user_id' => $assignee->id])->save();
+        $this->from($location)->patch(route('tasks.toggle', $retained))->assertRedirect($location);
+        $previousActivity = $retained->activities()->latest('id')->firstOrFail();
+
+        $draft = $this->editableDirective();
+        $draft['tasks'][0]['task_id'] = $retained->id;
+        $draft['tasks'][0]['title'] = 'Cocokkan mutasi bank';
+        $draft['tasks'][1]['task_id'] = $removed->id;
+        $draft['tasks'][1]['selected'] = false;
+        $draft['new_task'] = ['title' => 'Cocokkan mutasi', 'stage' => 'Verifikasi'];
+        $this->patch($location.'/review', $draft)->assertRedirect($location.'/review');
+        $this->get($location.'/review')->assertOk()->assertSee('Akan ditambahkan')->assertSee('Akan diubah')->assertSee('Akan diarsipkan');
+        $this->get($location)->assertSee('Arahan terbit')->assertDontSee('Cocokkan mutasi bank');
+
+        $this->post($location.'/publish', ['version' => 2])->assertRedirect($location);
+
+        $this->assertDatabaseHas('tasks', [
+            'id' => $retained->id, 'directive_id' => $directive->id, 'title' => 'Cocokkan mutasi bank',
+            'assigned_user_id' => $assignee->id, 'status' => 'done', 'is_completed' => true, 'archived_at' => null,
+        ]);
+        $this->assertModelExists($previousActivity);
+        $this->assertNotNull($removed->refresh()->archived_at);
+        $this->assertDatabaseHas('task_activities', ['task_id' => $removed->id, 'channel' => 'web', 'action' => 'archived']);
+        $this->assertDatabaseHas('tasks', ['directive_id' => $directive->id, 'title' => 'Cocokkan mutasi', 'stage' => 'Verifikasi']);
+        $this->assertDatabaseCount('directives', 1);
+        $this->assertDatabaseCount('tasks', 3);
+        $this->get($location)->assertOk()->assertSee('Cocokkan mutasi bank')->assertDontSee('Susun laporan Seller');
+    }
+
+    public function test_revision_rejects_an_unrelated_task_id_even_when_the_user_owns_it(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $directive = Directive::factory()->create(['user_id' => $user->id]);
+        $retained = Task::factory()->create(['user_id' => $user->id, 'directive_id' => $directive->id, 'title' => 'Tugas arahan', 'stage' => 'Tahap 1']);
+        $unrelated = Task::factory()->create(['user_id' => $user->id, 'title' => 'Tugas terpisah']);
+        $this->actingAs($user)->post("/directives/{$directive->id}/revision")->assertRedirect("/directives/{$directive->id}/review");
+        $draft = $this->editableDirective();
+        $draft['tasks'] = [['task_id' => $unrelated->id] + $draft['tasks'][0]];
+
+        $this->patchJson("/directives/{$directive->id}/review", $draft)
+            ->assertUnprocessable()->assertJsonValidationErrors('tasks.0.task_id');
+
+        $this->assertDatabaseHas('tasks', ['id' => $retained->id, 'directive_id' => $directive->id, 'title' => $retained->title]);
+        $this->assertDatabaseHas('tasks', ['id' => $unrelated->id, 'directive_id' => null, 'title' => $unrelated->title]);
+    }
+
+    #[TestWith([50], 'at the intake limit')]
+    #[TestWith([51], 'above the intake limit after restoring a task')]
+    public function test_full_revision_allows_a_task_replacement_within_its_existing_capacity(int $activeTaskCount): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $directive = Directive::factory()->create(['user_id' => $user->id]);
+        $tasks = Task::factory()->count($activeTaskCount)->create([
+            'user_id' => $user->id, 'directive_id' => $directive->id, 'title' => 'Tugas terbit', 'stage' => 'Tahap 1',
+        ]);
+        $restored = $tasks->last();
+        $location = "/directives/{$directive->id}";
+
+        $this->actingAs($user)->delete(route('tasks.destroy', $restored))->assertRedirect();
+        $this->patch(route('tasks.restore', $restored))->assertRedirect();
+        $this->post($location.'/revision')->assertRedirect($location.'/review');
+        $draft = [
+            'version' => 1,
+            'title' => $directive->title,
+            'summary' => $directive->summary,
+            'tasks' => $tasks->map(fn (Task $task): array => [
+                'task_id' => $task->id, 'title' => $task->title, 'stage' => $task->stage, 'selected' => true,
+            ])->all(),
+            'new_task' => ['title' => 'Tugas pengganti', 'stage' => 'Verifikasi'],
+        ];
+
+        $this->patchJson($location.'/review', $draft)->assertUnprocessable()->assertJsonValidationErrors('tasks');
+
+        $draft['tasks'][0]['selected'] = false;
+        $this->from($location.'/review?edit=1')->patch($location.'/review', $draft)
+            ->assertRedirect($location.'/review')->assertSessionHasNoErrors();
+        $this->get($location.'/review?edit=1')->assertOk()->assertSee('name="new_task[title]"', false);
+        $this->post($location.'/publish', ['version' => 2])->assertRedirect($location);
+
+        $this->assertSame($activeTaskCount, $directive->tasks()->active()->count());
+        $this->assertNotNull($tasks->first()->refresh()->archived_at);
+        $this->assertNull($restored->refresh()->archived_at);
+        $this->assertDatabaseHas('tasks', ['directive_id' => $directive->id, 'title' => 'Tugas pengganti', 'archived_at' => null]);
+    }
+
+    public function test_revision_rolls_back_published_changes_when_a_task_cannot_be_archived(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $directive = Directive::factory()->create(['user_id' => $user->id, 'title' => 'Arahan lama']);
+        $retained = Task::factory()->create(['user_id' => $user->id, 'directive_id' => $directive->id, 'title' => 'Tugas sebelumnya', 'stage' => 'Tahap 1']);
+        $removed = Task::factory()->create(['user_id' => $user->id, 'directive_id' => $directive->id, 'title' => 'Tugas kedua', 'stage' => 'Dua laporan']);
+        $location = "/directives/{$directive->id}";
+        $this->actingAs($user)->post($location.'/revision')->assertRedirect($location.'/review');
+        $draft = $this->editableDirective();
+        $draft['tasks'][0]['task_id'] = $retained->id;
+        $draft['tasks'][1]['task_id'] = $removed->id;
+        $draft['tasks'][1]['selected'] = false;
+        $this->patch($location.'/review', $draft)->assertRedirect($location.'/review');
+        $user->syncRoles([])->givePermissionTo(['tasks.view', 'tasks.create', 'tasks.update']);
+
+        $this->postJson($location.'/publish', ['version' => 2])->assertForbidden();
+
+        $this->assertDatabaseHas('directives', ['id' => $directive->id, 'title' => 'Arahan lama', 'draft_version' => 2]);
+        $this->assertDatabaseHas('tasks', ['id' => $retained->id, 'title' => $retained->title, 'archived_at' => null]);
+        $this->assertDatabaseHas('tasks', ['id' => $removed->id, 'archived_at' => null]);
+        $this->assertDatabaseCount('task_activities', 0);
+    }
+
+    public function test_revision_detects_an_independently_edited_field_before_overwriting_it(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $directive = Directive::factory()->create(['user_id' => $user->id]);
+        $task = Task::factory()->create(['user_id' => $user->id, 'directive_id' => $directive->id, 'title' => 'Judul awal', 'stage' => 'Tahap 1']);
+        $location = "/directives/{$directive->id}";
+        $this->actingAs($user)->post($location.'/revision')->assertRedirect($location.'/review');
+        $draft = $this->editableDirective();
+        $draft['tasks'] = [['task_id' => $task->id, 'title' => 'Judul usulan'] + $draft['tasks'][0]];
+        $this->patch($location.'/review', $draft)->assertRedirect($location.'/review');
+        $task->update(['title' => 'Judul dari edit tugas']);
+
+        $this->get($location.'/review')->assertOk()->assertSee('Judul dari edit tugas')->assertSee('Perlu diselaraskan');
+        $this->postJson($location.'/publish', ['version' => 2])->assertConflict();
+
+        $this->assertDatabaseHas('tasks', ['id' => $task->id, 'title' => 'Judul dari edit tugas']);
+        $draft['version'] = 2;
+        $draft['tasks'][0]['title'] = 'Judul dari edit tugas';
+        $this->patch($location.'/review', $draft)->assertRedirect($location.'/review');
+        $this->post($location.'/publish', ['version' => 3])->assertRedirect($location);
+        $this->assertDatabaseHas('tasks', ['id' => $task->id, 'title' => 'Judul dari edit tugas', 'assignee' => 'Maya']);
+    }
+
+    public function test_owner_can_cancel_only_the_current_revision_and_keep_the_published_checklist(): void
+    {
+        $owner = User::factory()->create()->assignRole('user');
+        $other = User::factory()->create()->assignRole('user');
+        $directive = Directive::factory()->create(['user_id' => $owner->id, 'title' => 'Arahan terbit']);
+        $done = Task::factory()->create([
+            'user_id' => $owner->id, 'directive_id' => $directive->id, 'title' => 'Tugas selesai', 'stage' => 'Tahap 1', 'status' => 'done',
+        ]);
+        $archived = Task::factory()->create([
+            'user_id' => $owner->id, 'directive_id' => $directive->id, 'title' => 'Tugas lama', 'stage' => 'Tahap 1',
+        ]);
+        $location = "/directives/{$directive->id}";
+
+        $this->actingAs($owner)->delete(route('tasks.destroy', $archived))->assertRedirect();
+        $this->post($location.'/revision')->assertRedirect($location.'/review');
+        $draft = ['title' => 'Revisi yang akan dibuang'] + $this->editableDirective();
+        $draft['tasks'] = [['task_id' => $done->id, 'selected' => false] + $draft['tasks'][0]];
+        $draft['new_task'] = ['title' => 'Usulan yang akan dibuang', 'stage' => 'Verifikasi'];
+        $this->patch($location.'/review', $draft)->assertRedirect($location.'/review');
+
+        $this->actingAs($other)->deleteJson($location.'/revision', ['version' => 2])->assertNotFound();
+        $this->actingAs($owner)->deleteJson($location.'/revision', ['version' => 1])->assertConflict();
+        $this->get($location.'/review?edit=1')->assertOk()->assertSee('Batalkan revisi');
+        $this->delete($location.'/revision', ['version' => 2])->assertRedirect($location);
+        $this->postJson($location.'/publish', ['version' => 2])->assertConflict();
+
+        $this->assertDatabaseHas('directives', ['id' => $directive->id, 'title' => 'Arahan terbit', 'draft_payload' => null]);
+        $this->assertDatabaseCount('tasks', 2);
+        $this->assertDatabaseHas('tasks', ['id' => $done->id, 'status' => 'done', 'archived_at' => null]);
+        $this->assertNotNull($archived->refresh()->archived_at);
+        $this->assertDatabaseCount('task_activities', 1);
+        $this->get($location)->assertOk()->assertSee('Tugas selesai')->assertSee('Mulai revisi');
+    }
+
+    public function test_cancel_revision_cannot_discard_an_initial_draft(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $this->actingAs($user)->post('/directives/import', ['payload' => json_encode($this->directive(), JSON_THROW_ON_ERROR)])->assertRedirect();
+        $directive = $user->directives()->firstOrFail();
+        $location = "/directives/{$directive->id}/review";
+
+        $this->deleteJson("/directives/{$directive->id}/revision", ['version' => 1])->assertConflict();
+
+        $this->get($location)->assertOk()->assertSee('Rekonsiliasi dana B2B')->assertDontSee('Batalkan revisi');
+        $this->assertDatabaseCount('tasks', 0);
+    }
+
+    private function editableDirective(): array
+    {
+        $draft = $this->directive();
+        $draft['tasks'] = array_map(fn (array $task): array => $task + ['selected' => true], $draft['tasks']);
+
+        return $draft + ['version' => 1];
     }
 
     private function directive(): array

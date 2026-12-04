@@ -4,7 +4,7 @@
 
 @section('content')
     @php $isSelf = $user->exists && $user->is(auth()->user()); @endphp
-    <div class="narrow">
+    <div class="management-document">
         <a class="back" href="{{ route('admin.users.index') }}"><x-icon name="arrow-left" />Pengguna</a>
         <header class="page-header"><h1 class="page-title">{{ $user->exists ? 'Edit pengguna' : 'Tambah pengguna' }}</h1></header>
 
@@ -13,9 +13,9 @@
             @if ($user->exists) @method('PUT') @endif
             @include('layouts.errors')
 
-            <fieldset class="panel pad">
+            <fieldset class="panel pad account-section">
                 <legend class="sr-only">Profil</legend>
-                <p class="section-title mb-4" aria-hidden="true">Profil</p>
+                <p class="section-title" aria-hidden="true"><x-icon name="user" />Profil</p>
                 <div class="grid gap-4 sm:grid-cols-2">
                     <label class="field">
                         Nama
@@ -28,10 +28,12 @@
                 </div>
             </fieldset>
 
-            <fieldset class="panel pad">
+            <fieldset class="panel pad account-section">
                 <legend class="sr-only">Kata sandi</legend>
-                <p class="section-title" aria-hidden="true">Kata sandi</p>
-                <p id="password-help" class="mt-1 mb-4 text-sm text-muted">{{ $user->exists ? 'Kosongkan jika kata sandi tetap sama.' : 'Minimal 8 karakter.' }}</p>
+                <div>
+                    <p class="section-title" aria-hidden="true"><x-icon name="eye" />Kata sandi</p>
+                    <p id="password-help" class="mt-2 text-sm text-muted">{{ $user->exists ? 'Kosongkan jika kata sandi tetap sama.' : 'Minimal 8 karakter.' }}</p>
+                </div>
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div class="field">
                         <label for="password">Kata sandi</label>
@@ -47,9 +49,9 @@
                 </div>
             </fieldset>
 
-            <fieldset class="panel pad">
+            <fieldset class="panel pad account-section">
                 <legend class="sr-only">Akses</legend>
-                <p class="section-title mb-4" aria-hidden="true">Akses</p>
+                <p class="section-title" aria-hidden="true"><x-icon name="shield" />Akses</p>
                 <div class="grid gap-4">
                     <label class="field">
                         Peran
@@ -75,7 +77,7 @@
                 </div>
             </fieldset>
 
-            <div class="flex flex-wrap justify-end gap-2">
+            <div class="management-footer">
                 <a href="{{ route('admin.users.index') }}" class="btn btn-quiet">Batal</a>
                 <button type="submit" class="btn btn-primary">Simpan pengguna</button>
             </div>

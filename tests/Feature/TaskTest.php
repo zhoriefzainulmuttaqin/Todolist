@@ -44,7 +44,7 @@ class TaskTest extends TestCase
         $this->actingAs($this->user)->post('/tasks', ['title' => ''])->assertSessionHasErrors('title');
     }
 
-    public function test_task_can_be_toggled_updated_and_deleted(): void
+    public function test_task_can_be_toggled_updated_and_archived(): void
     {
         $task = Task::create(['title' => 'A', 'user_id' => $this->user->id]);
         $this->actingAs($this->user);
@@ -56,7 +56,8 @@ class TaskTest extends TestCase
         $this->assertSame('B', $task->fresh()->title);
 
         $this->delete("/tasks/{$task->id}");
-        $this->assertDatabaseCount('tasks', 0);
+        $this->assertDatabaseCount('tasks', 1);
+        $this->assertNotNull($task->fresh()->archived_at);
     }
 
     public function test_user_cannot_touch_other_users_tasks(): void

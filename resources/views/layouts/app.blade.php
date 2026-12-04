@@ -11,64 +11,92 @@
 <body class="font-sans antialiased">
     @auth
         <a href="#content" class="btn sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50">Lewati ke konten</a>
-        <div class="shell">
-            <header class="topbar">
-                <a class="brand" href="{{ route('tasks.index') }}"><span class="brand-mark"><x-icon name="check" /></span>Todo AI</a>
-                <button type="button" class="btn btn-quiet btn-icon" popovertarget="sidebar" aria-label="Buka menu">
-                    <x-icon name="menu" class="size-5" />
+        @php
+            $account = auth()->user();
+            $home = match (true) {
+                $account->can('tasks.view') => route('tasks.index'),
+                $account->can('mcp.use') => route('connect'),
+                $account->can('users.manage') => route('admin.users.index'),
+                $account->can('roles.manage') => route('admin.roles.index'),
+                default => '#content',
+            };
+            $section = match (true) {
+                request()->routeIs('directives.*', 'connect') => 'Asisten AI',
+                request()->routeIs('admin.*') => 'Administrasi',
+                default => 'Tugas',
+            };
+            $isArchive = request()->routeIs('tasks.archive')
+                || (request()->routeIs('tasks.history') && request()->query('from') === 'archive');
+            $workspaceDate = now('Asia/Jakarta')->locale('id');
+        @endphp
+        <div class="workspace-shell">
+            <header class="workspace-context">
+                <button type="button" class="ws-menu-button" popovertarget="sidebar" aria-label="Buka menu" title="Buka menu">
+                    <x-icon name="menu" />
                 </button>
+                <div class="workspace-path">
+                    <span class="workspace-path-root">Ruang kerja</span>
+                    <span class="workspace-path-divider" aria-hidden="true">/</span>
+                    <span>{{ $section }}</span>
+                </div>
+                <time class="workspace-date" datetime="{{ $workspaceDate->toDateString() }}"><x-icon name="calendar" />{{ $workspaceDate->translatedFormat('j M Y') }}</time>
             </header>
 
-            <aside id="sidebar" class="sidebar" popover>
-                <a class="brand px-2" href="{{ route('tasks.index') }}"><span class="brand-mark"><x-icon name="check" /></span>Todo AI</a>
+            <aside id="sidebar" class="ws-sidebar" popover aria-label="Menu ruang kerja">
+                <div class="ws-brand-row">
+                    <a class="ws-brand" href="{{ $home }}"><span class="ws-symbol" aria-hidden="true"></span><span>Todo <b>AI</b></span></a>
+                    <button type="button" class="ws-drawer-close" popovertarget="sidebar" popovertargetaction="hide" aria-label="Tutup menu" title="Tutup menu"><x-icon name="chevron-left" /></button>
+                </div>
 
-                <nav aria-label="Navigasi utama" class="grid gap-5">
+                <nav aria-label="Navigasi utama" class="ws-nav">
                     @can('tasks.view')
-                        <div class="nav-group">
-                            @foreach (['today' => ['Hari ini', 'sun'], 'upcoming' => ['Mendatang', 'upcoming'], 'inbox' => ['Kotak masuk', 'inbox'], 'all' => ['Semua tugas', 'list-checks']] as $view => [$label, $icon])
-                                <a class="nav-link" href="{{ route('tasks.index', ($view === 'all' ? [] : ['view' => $view]) + (isset($displayQuery['layout']) ? ['layout' => $displayQuery['layout']] : [])) }}"
-                                   @if(request()->routeIs('tasks.*') && ($agenda ?? $displayQuery['view'] ?? 'all') === $view) aria-current="page" @endif><x-icon :name="$icon" />{{ $label }}</a>
+                        <div class="ws-nav-group">
+                            <p class="ws-nav-label">Pekerjaan</p>
+                            @foreach (['all' => ['Semua tugas', 'list-checks'], 'today' => ['Hari ini', 'sun'], 'upcoming' => ['Mendatang', 'upcoming'], 'inbox' => ['Kotak masuk', 'inbox']] as $view => [$label, $icon])
+                                <a class="ws-nav-link" href="{{ route('tasks.index', ($view === 'all' ? [] : ['view' => $view]) + (isset($displayQuery['layout']) ? ['layout' => $displayQuery['layout']] : [])) }}"
+                                    @if(request()->routeIs('tasks.index') && ($agenda ?? 'all') === $view) aria-current="page" @endif><x-icon :name="$icon" />{{ $label }}</a>
                             @endforeach
+                            <a class="ws-nav-link" href="{{ route('tasks.archive') }}" @if($isArchive) aria-current="page" @endif><x-icon name="inbox" />Arsip</a>
                         </div>
                     @endcan
                     @canany(['tasks.view', 'mcp.use'])
-                        <div class="nav-group">
-                            <p class="nav-label">Asisten AI</p>
+                        <div class="ws-nav-group">
+                            <p class="ws-nav-label">Asisten AI</p>
                             @can('tasks.view')
-                                <a class="nav-link" href="{{ route('directives.index') }}" @if(request()->routeIs('directives.*')) aria-current="page" @endif><x-icon name="file" />Arahan kerja</a>
+                                <a class="ws-nav-link" href="{{ route('directives.index') }}" @if(request()->routeIs('directives.*')) aria-current="page" @endif><x-icon name="file" />Arahan kerja</a>
                             @endcan
                             @can('mcp.use')
-                                <a class="nav-link" href="{{ route('connect') }}" @if(request()->routeIs('connect')) aria-current="page" @endif><x-icon name="sparkles" />Hubungkan AI</a>
+                                <a class="ws-nav-link" href="{{ route('connect') }}" @if(request()->routeIs('connect')) aria-current="page" @endif><x-icon name="sparkles" />Hubungkan AI</a>
                             @endcan
                         </div>
                     @endcanany
                     @canany(['users.manage', 'roles.manage'])
-                        <div class="nav-group">
-                            <p class="nav-label">Kelola</p>
+                        <div class="ws-nav-group">
+                            <p class="ws-nav-label">Administrasi</p>
                             @can('users.manage')
-                                <a class="nav-link" href="{{ route('admin.users.index') }}" @if(request()->routeIs('admin.users.*')) aria-current="page" @endif><x-icon name="users" />Pengguna</a>
+                                <a class="ws-nav-link" href="{{ route('admin.users.index') }}" @if(request()->routeIs('admin.users.*')) aria-current="page" @endif><x-icon name="users" />Pengguna</a>
                             @endcan
                             @can('roles.manage')
-                                <a class="nav-link" href="{{ route('admin.roles.index') }}" @if(request()->routeIs('admin.roles.*')) aria-current="page" @endif><x-icon name="shield" />Peran</a>
+                                <a class="ws-nav-link" href="{{ route('admin.roles.index') }}" @if(request()->routeIs('admin.roles.*')) aria-current="page" @endif><x-icon name="shield" />Peran</a>
                             @endcan
                         </div>
                     @endcanany
                 </nav>
 
-                <div class="mt-auto flex items-center gap-2.5 border-t border-line px-2 pt-4">
-                    <span class="avatar" aria-hidden="true">{{ mb_substr(auth()->user()->name, 0, 1) }}</span>
+                <div class="ws-account">
+                    <span class="ws-avatar" aria-hidden="true">{{ mb_substr($account->name, 0, 1) }}</span>
                     <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-semibold" title="{{ auth()->user()->name }}">{{ auth()->user()->name }}</p>
-                        <p class="truncate text-xs text-muted" title="{{ auth()->user()->email }}">{{ auth()->user()->email }}</p>
+                        <p class="ws-account-name" title="{{ $account->name }}">{{ $account->name }}</p>
+                        <p class="ws-account-email" title="{{ $account->email }}">{{ $account->email }}</p>
                     </div>
                     <form method="POST" action="{{ route('logout') }}">
                         @csrf
-                        <button type="submit" class="btn btn-quiet btn-icon" aria-label="Keluar" title="Keluar"><x-icon name="logout" /></button>
+                        <button type="submit" class="ws-logout" aria-label="Keluar" title="Keluar"><x-icon name="logout" /></button>
                     </form>
                 </div>
             </aside>
 
-            <main id="content" class="main" tabindex="-1">
+            <main id="content" class="workspace-main" tabindex="-1">
                 @yield('content')
             </main>
         </div>
@@ -84,7 +112,7 @@
             </form>
         </dialog>
     @else
-        <main id="content" class="grid min-h-dvh place-items-center px-4 py-10">
+        <main id="content" class="guest-workspace">
             @yield('content')
         </main>
     @endauth

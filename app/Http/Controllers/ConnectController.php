@@ -26,6 +26,7 @@ class ConnectController extends Controller
     public function openApi(): JsonResponse
     {
         $payload = JsonSchema::object(DirectivePayload::schema(...))->toArray();
+        $result = JsonSchema::object(DirectivePayload::resultSchema(...))->toArray();
 
         return response()->json([
             'openapi' => '3.1.0',
@@ -35,7 +36,7 @@ class ConnectController extends Controller
                 '/api/ai/directives' => [
                     'post' => [
                         'operationId' => 'saveDirective',
-                        'summary' => 'Simpan arahan dan checklist ke Todo AI.',
+                        'summary' => 'Simpan draf arahan dan usulan checklist untuk ditinjau pemilik di Todo AI.',
                         'x-openai-isConsequential' => true,
                         'security' => [['bearerAuth' => []]],
                         'requestBody' => [
@@ -43,8 +44,8 @@ class ConnectController extends Controller
                             'content' => ['application/json' => ['schema' => $payload]],
                         ],
                         'responses' => [
-                            '200' => ['description' => 'Arahan identik sudah tersimpan.', 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/SavedDirective']]]],
-                            '201' => ['description' => 'Arahan dan tugas berhasil disimpan.', 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/SavedDirective']]]],
+                            '200' => ['description' => 'Draf atau arahan terbit dari impor yang sama sudah tersimpan.', 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/SavedDirective']]]],
+                            '201' => ['description' => 'Draf baru siap ditinjau. Pemilik menerbitkan pilihan tugas melalui tautan yang dikembalikan.', 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/SavedDirective']]]],
                             '401' => ['description' => 'Token tidak valid.'],
                             '403' => ['description' => 'Akun tidak memiliki izin.'],
                             '422' => ['description' => 'Data arahan tidak valid.'],
@@ -54,17 +55,7 @@ class ConnectController extends Controller
             ],
             'components' => [
                 'securitySchemes' => ['bearerAuth' => ['type' => 'http', 'scheme' => 'bearer']],
-                'schemas' => [
-                    'SavedDirective' => [
-                        'type' => 'object',
-                        'required' => ['id', 'url', 'created_count'],
-                        'properties' => [
-                            'id' => ['type' => 'integer'],
-                            'url' => ['type' => 'string', 'format' => 'uri'],
-                            'created_count' => ['type' => 'integer'],
-                        ],
-                    ],
-                ],
+                'schemas' => ['SavedDirective' => $result],
             ],
         ], options: JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }

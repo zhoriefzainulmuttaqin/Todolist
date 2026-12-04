@@ -16,7 +16,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 
 #[Name('save_directive')]
-#[Description('Save pasted instructions or meeting notes as one Indonesian summary and grouped checklist. Include only actionable work. Preserve stated PICs, constraints and deadlines. Put uncertain details in questions.')]
+#[Description('Stage an Indonesian directive draft and proposed checklist for the owner to review and publish in Todo AI. Return the review link and status. Preserve stated PICs, constraints and deadlines, and put uncertain details in questions.')]
 #[IsDestructive(false)]
 #[IsIdempotent]
 class SaveDirectiveTool extends Tool
@@ -30,11 +30,18 @@ class SaveDirectiveTool extends Tool
             return $denied;
         }
 
-        return Response::structured($save->handle($user, $request->all()));
+        $directive = $save->handle($user, $request->all(), 'mcp');
+
+        return Response::structured($save->result($directive));
     }
 
     public function schema(JsonSchema $schema): array
     {
         return DirectivePayload::schema($schema);
+    }
+
+    public function outputSchema(JsonSchema $schema): array
+    {
+        return DirectivePayload::resultSchema($schema);
     }
 }

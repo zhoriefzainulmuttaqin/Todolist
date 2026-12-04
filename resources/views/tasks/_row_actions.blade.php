@@ -1,11 +1,13 @@
+@php($rowQuery = $onDashboard ? ($displayQuery ?? []) + ($filterQuery ?? []) + ['from' => 'tasks'] : [])
 @can('update', $task)
-    <a class="btn btn-quiet btn-icon" href="{{ route('tasks.edit', ['task' => $task, ...($displayQuery ?? [])]) }}" aria-label="Edit tugas {{ $task->title }}" title="Edit"><x-icon name="edit" /></a>
+    <a class="btn btn-quiet btn-icon" href="{{ route('tasks.edit', ['task' => $task, ...$rowQuery]) }}" aria-label="Edit tugas {{ $task->title }}" title="Edit"><x-icon name="edit" /></a>
 @endcan
-@if ($onDashboard)
-    @can('delete', $task)
-        <form method="POST" action="{{ route('tasks.destroy', $task) }}" data-ajax data-success="Tugas dihapus" data-confirm="Hapus tugas “{{ $task->title }}”?" data-confirm-label="Hapus">
-            @csrf @method('DELETE')
-            <button type="submit" class="btn btn-quiet btn-danger btn-icon" aria-label="Hapus tugas {{ $task->title }}" title="Hapus"><x-icon name="trash" /></button>
-        </form>
-    @endcan
-@endif
+@can('view', $task)
+    <a class="btn btn-quiet btn-icon" href="{{ route('tasks.history', ['task' => $task, ...$rowQuery]) }}" aria-label="Riwayat {{ $task->title }}" title="Riwayat"><x-icon name="list-checks" /></a>
+@endcan
+@can('delete', $task)
+    <form method="POST" action="{{ route('tasks.destroy', $task) }}" @if ($onDashboard) data-ajax data-success="Tugas diarsipkan" @endif data-confirm="Arsipkan tugas “{{ $task->title }}”? Tugas dapat dipulihkan dari Arsip." data-confirm-label="Arsipkan">
+        @csrf @method('DELETE')
+        <button type="submit" class="btn btn-quiet btn-icon" aria-label="Arsipkan {{ $task->title }}" title="Arsipkan"><x-icon name="inbox" /></button>
+    </form>
+@endcan

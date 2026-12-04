@@ -63,9 +63,17 @@ async function refreshList(url, focusKey) {
         const html = await response.text();
         if (request.signal.aborted) return null;
 
+        const boardScroll = list.querySelector('[data-task-board]')?.scrollLeft;
         list.innerHTML = html;
+        const board = list.querySelector('[data-task-board]');
+        if (board && boardScroll !== undefined) board.scrollLeft = boardScroll;
+
         if (focusKey) {
-            list.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+            const target = list.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`);
+            target?.focus({ preventScroll: true });
+            if (target && board?.contains(target)) {
+                target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            }
         }
         return true;
     } catch {
