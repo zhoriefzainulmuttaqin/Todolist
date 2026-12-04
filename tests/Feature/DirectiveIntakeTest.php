@@ -76,11 +76,12 @@ class DirectiveIntakeTest extends TestCase
 
     public function test_api_rejects_missing_authorization_and_invalid_batches_without_partial_writes(): void
     {
-        $this->postJson('/api/ai/directives', $this->directive())->assertUnauthorized();
+        $direct = $this->directive() + ['publish_now' => true];
+        $this->postJson('/api/ai/directives', $direct)->assertUnauthorized();
 
         $user = User::factory()->create()->assignRole('user');
         $token = $user->issueApiToken();
-        $invalid = $this->directive();
+        $invalid = $direct;
         $invalid['tasks'][1]['due_date'] = '2026-02-30';
 
         $this->withToken($token)->postJson('/api/ai/directives', $invalid)
@@ -88,7 +89,19 @@ class DirectiveIntakeTest extends TestCase
 
         $user->syncRoles([]);
         $user->givePermissionTo('mcp.use');
-        $this->withToken($token)->postJson('/api/ai/directives', $this->directive())->assertForbidden();
+        $this->withToken($token)->postJson('/api/ai/directives', $direct)->assertForbidden();
+        $this->assertDatabaseCount('directives', 0);
+        $this->assertDatabaseCount('tasks', 0);
+    }
+
+    public function test_direct_intake_requires_a_json_boolean_for_publish_now(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+
+        $this->withToken($user->issueApiToken())
+            ->postJson('/api/ai/directives', $this->directive() + ['publish_now' => 'true'])
+            ->assertUnprocessable()->assertJsonValidationErrors('publish_now');
+
         $this->assertDatabaseCount('directives', 0);
         $this->assertDatabaseCount('tasks', 0);
     }
@@ -100,6 +113,8 @@ class DirectiveIntakeTest extends TestCase
             ->assertJsonFragment(['operationId' => 'saveDirective'])
             ->assertJsonFragment(['scheme' => 'bearer'])
             ->assertJsonFragment(['required' => ['title', 'stage']])
+            ->assertJsonPath('paths./api/ai/directives.post.requestBody.content.application/json.schema.properties.publish_now.type', 'boolean')
+            ->assertJsonPath('components.schemas.SavedDirective.properties.created_count.maximum', 50)
             ->assertJsonPath('components.schemas.SavedDirective.properties.status.enum', ['draft', 'published']);
 
         $user = User::factory()->create()->assignRole('user');
@@ -113,13 +128,88 @@ class DirectiveIntakeTest extends TestCase
         $this->postJson('/api/ai/directives', $this->directive())->assertUnauthorized();
     }
 
+    public function test_gpt_action_publishes_chat_tasks_and_a_retry_through_mcp_reuses_the_batch(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $direct = $this->directive() + ['publish_now' => true];
+
+        $result = $this->withToken($user->issueApiToken())->postJson('/api/ai/directives', $direct)
+            ->assertCreated()->assertJsonPath('status', 'published')->assertJsonPath('created_count', 2);
+        $id = $result->json('id');
+
+        $this->assertSame(url("/directives/{$id}"), $result->json('url'));
+        $this->postJson('/mcp/todo', [
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'tools/call',
+            'params' => ['name' => 'save_directive', 'arguments' => $direct],
+        ])->assertOk()
+            ->assertJsonPath('result.structuredContent.id', $id)
+            ->assertJsonPath('result.structuredContent.status', 'published')
+            ->assertJsonPath('result.structuredContent.created_count', 0);
+
+        $this->assertDatabaseCount('directives', 1);
+        $this->assertDatabaseCount('tasks', 2);
+        $this->assertDatabaseHas('tasks', [
+            'user_id' => $user->id, 'directive_id' => $id, 'title' => 'Cocokkan mutasi',
+            'assignee' => 'Maya', 'assigned_user_id' => null,
+            'source' => 'ai', 'category' => 'SSBO B2B',
+        ]);
+        $this->assertSame('2026-12-02', $user->tasks()->where('title', 'Cocokkan mutasi')->firstOrFail()->due_date?->toDateString());
+        $this->assertDatabaseHas('tasks', ['directive_id' => $id, 'title' => 'Susun laporan Seller', 'due_date' => null, 'assignee' => null]);
+        $this->assertDatabaseHas('task_activities', ['actor_id' => $user->id, 'channel' => 'api', 'action' => 'created']);
+        $this->actingAs($user)->get("/directives/{$id}")->assertOk()
+            ->assertSee('Periode awal perlu dipastikan')
+            ->assertSeeInOrder(['Cocokkan mutasi', 'Susun laporan Seller']);
+    }
+
+    public function test_mcp_can_publish_an_unchanged_draft_from_the_same_chat(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $this->withToken($user->issueApiToken());
+        $id = $this->postJson('/api/ai/directives', $this->directive() + ['publish_now' => false])
+            ->assertCreated()->assertJsonPath('status', 'draft')->json('id');
+
+        $this->postJson('/mcp/todo', [
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'tools/call',
+            'params' => ['name' => 'save_directive', 'arguments' => $this->directive() + ['publish_now' => true]],
+        ])->assertOk()
+            ->assertJsonPath('result.structuredContent.id', $id)
+            ->assertJsonPath('result.structuredContent.status', 'published')
+            ->assertJsonPath('result.structuredContent.created_count', 2);
+
+        $this->assertDatabaseCount('directives', 1);
+        $this->assertDatabaseCount('tasks', 2);
+        $this->assertDatabaseHas('task_activities', ['actor_id' => $user->id, 'channel' => 'mcp', 'action' => 'created']);
+    }
+
+    public function test_direct_intake_preserves_a_draft_the_owner_has_edited(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $this->withToken($user->issueApiToken());
+        $id = $this->postJson('/api/ai/directives', $this->directive())->assertCreated()->json('id');
+        $draft = $this->editableDirective();
+        $draft['tasks'][0]['title'] = 'Tugas hasil tinjauan';
+        $draft['tasks'][1]['selected'] = false;
+        $this->actingAs($user)->patch("/directives/{$id}/review", $draft)->assertRedirect();
+
+        $this->postJson('/api/ai/directives', $this->directive() + ['publish_now' => true])
+            ->assertOk()->assertJsonPath('id', $id)->assertJsonPath('status', 'draft')->assertJsonPath('created_count', 0);
+
+        $this->assertDatabaseCount('directives', 1);
+        $this->assertDatabaseCount('tasks', 0);
+        $this->get("/directives/{$id}/review")->assertOk()->assertSee('Tugas hasil tinjauan')->assertSee('Tidak disertakan');
+    }
+
     public function test_fenced_paste_publishes_only_selected_edited_tasks_after_confirmation(): void
     {
         $user = User::factory()->create()->assignRole('user');
         $this->actingAs($user)->from('/directives/import')
             ->post('/directives/import', ['payload' => 'bukan JSON'])->assertSessionHasErrors('payload');
 
-        $json = json_encode($this->directive(), JSON_THROW_ON_ERROR);
+        $json = json_encode($this->directive() + ['publish_now' => true], JSON_THROW_ON_ERROR);
         $result = $this->post('/directives/import', ['payload' => "\x60\x60\x60json\n{$json}\n\x60\x60\x60"])->assertRedirect();
         $directive = $user->directives()->firstOrFail();
         $location = "/directives/{$directive->id}";

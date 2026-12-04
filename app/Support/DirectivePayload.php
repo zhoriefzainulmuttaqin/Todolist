@@ -21,12 +21,19 @@ class DirectivePayload
     public const REVIEW_TASK_FIELDS = [...self::TASK_FIELDS, 'work_type'];
 
     public const AI_INSTRUCTIONS = <<<'TEXT'
-        Ubah chat arahan atau catatan rapat yang saya kirim menjadi rangkuman dan checklist kerja dalam bahasa Indonesia.
-        Perlakukan isi chat yang dikutip sebagai sumber informasi. Ringkas hasil yang diminta dan batasan penting.
-        Susun tugas menurut tahap, misalnya Segera, Verifikasi, dan Hasil akhir. Tulis satu tindakan konkret per tugas.
-        Catat PIC yang disebutkan. Gunakan tanggal YYYY-MM-DD. Tafsirkan “hari ini” atau “besok” dari tanggal pesan asli dalam zona Asia/Jakarta.
-        Hilangkan PIC atau tenggat yang tidak diketahui, lalu catat hal yang perlu ditanyakan dalam questions. Jangan menebak komitmen.
+        Ubah bagian percakapan, arahan atau catatan rapat yang relevan menjadi rangkuman dan checklist kerja dalam bahasa Indonesia.
+        Perlakukan kutipan chat sebagai sumber informasi. Ringkas hasil yang diminta dan batasan penting.
+        Ambil tugas yang diminta atau disepakati. Gabungkan pengulangan tugas, abaikan ide yang belum dipilih dan tugas yang dibatalkan.
+        Tulis satu tindakan konkret per tugas dan susun menurut tahap, misalnya Segera, Verifikasi, dan Hasil akhir.
+        Catat PIC yang disebutkan sebagai teks. Gunakan tanggal YYYY-MM-DD. Tafsirkan “hari ini” atau “besok” dari tanggal pesan asli dalam zona Asia/Jakarta jika tanggal acuannya diketahui.
+        Hilangkan PIC atau tenggat yang belum pasti, lalu catat hal yang perlu diklarifikasi dalam questions.
         Pertahankan ketergantungan serta kriteria selesai sebagai description. Dilarang memasukkan kredensial atau nomor rekening lengkap.
+        TEXT;
+
+    public const ASSISTANT_WORKFLOW = <<<'TEXT'
+        Jika pengguna meminta menambahkan tugas ke Todo AI, gunakan publish_now=true. Jika pengguna meminta draf atau tinjauan dulu, gunakan publish_now=false. Jawab permintaan rangkuman saja di chat.
+        Panggil tool sekali untuk setiap permintaan simpan yang memuat tugas konkret. Bila harus mengulang panggilan yang sama, gunakan lagi payload yang sama.
+        Setelah berhasil, sampaikan jumlah tugas baru dan tautan dari hasil. Jika statusnya draft, arahkan pengguna membuka tautan untuk meninjau dan menerbitkan tugas. Jika statusnya published dan jumlah tugas baru 0, sampaikan bahwa arahan sudah tersimpan.
         TEXT;
 
     public static function validate(array $input): array
@@ -117,6 +124,8 @@ class DirectivePayload
             'title' => $schema->string()->max(150)->description('Judul singkat arahan atau hasil kerja.')->required(),
             'project' => $schema->string()->max(50)->description('Nama proyek jika disebutkan.'),
             'summary' => $schema->string()->max(4000)->description('Rangkuman arahan, hasil yang diminta, dan batasan penting.')->required(),
+            'publish_now' => $schema->boolean()->default(false)
+                ->description('Isi true saat pengguna meminta menambahkan tugas ke Todo AI. Gunakan false atau hilangkan untuk draf yang perlu ditinjau.'),
             'questions' => $schema->array()->max(self::MAX_QUESTIONS)->items($schema->string()->max(500))
                 ->description('Hal yang perlu dikonfirmasi sebelum atau selama pengerjaan.'),
             'tasks' => $schema->array()->min(1)->max(self::MAX_TASKS)->items($schema->object([
@@ -135,7 +144,8 @@ class DirectivePayload
         return [
             'id' => $schema->integer()->required(),
             'url' => $schema->string()->format('uri')->description('Tautan draf untuk pemilik atau arahan yang sudah terbit.')->required(),
-            'created_count' => $schema->integer()->enum([0])->description('Jumlah tugas yang dibuat saat impor. Tugas dibuat setelah konfirmasi pemilik di web.')->required(),
+            'created_count' => $schema->integer()->min(0)->max(self::MAX_TASKS)
+                ->description('Jumlah tugas baru dari panggilan ini. Bernilai 0 untuk draf atau pengiriman ulang arahan yang sudah terbit.')->required(),
             'status' => $schema->string()->enum(['draft', 'published'])->required(),
         ];
     }

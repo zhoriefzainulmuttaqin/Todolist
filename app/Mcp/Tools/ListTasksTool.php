@@ -11,9 +11,11 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('list_tasks')]
 #[Description('List tasks outside the archive. Filter by workflow status or by active (unfinished) and completed. Use this before creating tasks to avoid duplicates.')]
+#[IsReadOnly]
 class ListTasksTool extends Tool
 {
     use ResolvesMcpUser;

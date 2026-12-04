@@ -180,4 +180,14 @@ class McpTest extends TestCase
         $this->actingAs($this->user)->getJson('/tasks/signature')->assertOk()->assertJsonStructure(['sig', 'ai']);
         $this->actingAs($this->user)->get('/connect')->assertOk();
     }
+
+    public function test_connect_page_shows_the_codex_command_for_the_configured_mcp_url(): void
+    {
+        config(['app.url' => 'https://todo.example.test']);
+
+        $this->actingAs($this->user)->get('/connect')
+            ->assertOk()
+            ->assertSee('codex mcp add todo_ai --url \'https://todo.example.test/mcp/todo\' --bearer-token-env-var TODO_AI_MCP_TOKEN')
+            ->assertSee('codex mcp get todo_ai');
+    }
 }

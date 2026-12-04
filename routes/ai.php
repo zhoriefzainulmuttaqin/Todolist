@@ -4,8 +4,8 @@ use App\Http\Middleware\McpToken;
 use App\Mcp\Servers\TodoServer;
 use Laravel\Mcp\Facades\Mcp;
 
-// Remote (HTTP) connector: protected by a bearer token (MCP_TOKEN in .env).
+// Streamable HTTP uses the personal token of an active Todo AI user.
 Mcp::web('/mcp/todo', TodoServer::class)->middleware(McpToken::class);
 
-// Local (stdio) connector: php artisan mcp:start todo
+// Local stdio: php artisan mcp:start todo.
 Mcp::local('todo', TodoServer::class);

@@ -84,7 +84,7 @@ class DirectiveTaskWriter
         return $operations;
     }
 
-    public function publish(User $user, Directive $directive): void
+    public function publish(User $user, Directive $directive, string $channel): void
     {
         $operations = $this->plan($directive, lock: true);
         if (in_array('conflict', array_column($operations, 'kind'), true)) {
@@ -93,9 +93,9 @@ class DirectiveTaskWriter
 
         foreach ($operations as $operation) {
             match ($operation['kind']) {
-                'add' => $this->lifecycle->create($user, $operation['values']),
-                'update' => $this->lifecycle->update($user, $operation['task'], $operation['values']),
-                'archive' => $this->lifecycle->archive($user, $operation['task']),
+                'add' => $this->lifecycle->create($user, $operation['values'], $channel),
+                'update' => $this->lifecycle->update($user, $operation['task'], $operation['values'], $channel),
+                'archive' => $this->lifecycle->archive($user, $operation['task'], $channel),
                 default => null,
             };
         }

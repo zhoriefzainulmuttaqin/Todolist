@@ -17,7 +17,7 @@ use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
 
 #[Name('create_tasks')]
-#[Description('Create one or more tasks at once. Break goals or free text (notes, meeting minutes) into concrete, actionable tasks with priority, category and due date.')]
+#[Description('Create standalone tasks specified by the user. Use save_directive for a checklist extracted from a conversation or meeting notes.')]
 class CreateTasksTool extends Tool
 {
     use ResolvesMcpUser;

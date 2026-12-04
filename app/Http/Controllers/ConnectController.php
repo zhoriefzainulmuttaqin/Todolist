@@ -30,13 +30,14 @@ class ConnectController extends Controller
 
         return response()->json([
             'openapi' => '3.1.0',
-            'info' => ['title' => 'Todo AI', 'version' => '1.0.0'],
+            'info' => ['title' => 'Todo AI', 'version' => '1.1.0'],
             'servers' => [['url' => rtrim(config('app.url'), '/')]],
             'paths' => [
                 '/api/ai/directives' => [
                     'post' => [
                         'operationId' => 'saveDirective',
-                        'summary' => 'Simpan draf arahan dan usulan checklist untuk ditinjau pemilik di Todo AI.',
+                        'summary' => 'Simpan checklist dari chat sebagai draf atau tambahkan tugas langsung ke Todo AI.',
+                        'description' => 'Isi publish_now=true jika pengguna meminta menambahkan tugas ke Todo AI. Gunakan false jika pengguna meminta draf untuk ditinjau.',
                         'x-openai-isConsequential' => true,
                         'security' => [['bearerAuth' => []]],
                         'requestBody' => [
@@ -44,8 +45,8 @@ class ConnectController extends Controller
                             'content' => ['application/json' => ['schema' => $payload]],
                         ],
                         'responses' => [
-                            '200' => ['description' => 'Draf atau arahan terbit dari impor yang sama sudah tersimpan.', 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/SavedDirective']]]],
-                            '201' => ['description' => 'Draf baru siap ditinjau. Pemilik menerbitkan pilihan tugas melalui tautan yang dikembalikan.', 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/SavedDirective']]]],
+                            '200' => ['description' => 'Arahan sudah tersimpan atau draf yang telah diedit perlu ditinjau. Lihat status dan tautan.', 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/SavedDirective']]]],
+                            '201' => ['description' => 'Tugas ditambahkan atau draf baru siap ditinjau. Lihat status, jumlah tugas baru, dan tautan.', 'content' => ['application/json' => ['schema' => ['$ref' => '#/components/schemas/SavedDirective']]]],
                             '401' => ['description' => 'Token tidak valid.'],
                             '403' => ['description' => 'Akun tidak memiliki izin.'],
                             '422' => ['description' => 'Data arahan tidak valid.'],

@@ -61,9 +61,9 @@ class DirectiveReview
         }, attempts: 3);
     }
 
-    public function publish(User $user, string $id, int $version): Directive
+    public function publish(User $user, string $id, int $version, string $channel = 'web'): Directive
     {
-        return DB::transaction(function () use ($user, $id, $version): Directive {
+        return DB::transaction(function () use ($user, $id, $version, $channel): Directive {
             $directive = $user->directives()->lockForUpdate()->findOrFail($id);
             if ($directive->draft_payload === null && $directive->draft_version - 1 === $version) {
                 return $directive;
@@ -75,7 +75,7 @@ class DirectiveReview
                 throw ValidationException::withMessages(['tasks' => 'Pilih setidaknya satu tugas untuk diterbitkan.']);
             }
 
-            $this->tasks->publish($user, $directive);
+            $this->tasks->publish($user, $directive, $channel);
             $directive->update([
                 ...Arr::only($draft, DirectivePayload::DETAIL_FIELDS),
                 'published_at' => $directive->published_at ?? now(),

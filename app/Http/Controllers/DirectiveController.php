@@ -79,9 +79,11 @@ class DirectiveController extends Controller
     {
         abort_unless($request->user()->can('tasks.create'), 403);
 
-        $directive = $save->handle($request->user(), $request->json()->all(), 'api');
+        ['directive' => $directive, 'created_count' => $createdCount] = $save->handleFromAssistant($request->user(), $request->json()->all(), 'api');
 
-        return response()->json($save->result($directive), $directive->wasRecentlyCreated ? 201 : 200);
+        $created = $directive->wasRecentlyCreated || $createdCount > 0;
+
+        return response()->json($save->result($directive, $createdCount), $created ? 201 : 200);
     }
 
     public function review(Request $request, string $id, DirectiveTaskWriter $tasks): View|RedirectResponse
