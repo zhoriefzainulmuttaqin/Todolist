@@ -1,0 +1,53 @@
+@extends('layouts.app')
+
+@section('title', $directive->title)
+
+@section('content')
+    @php
+        $taskCount = $directive->tasks->count();
+        $completed = $directive->tasks->where('is_completed', true)->count();
+    @endphp
+    <div class="mx-auto max-w-3xl">
+        <a href="{{ route('directives.index') }}" class="back"><x-icon name="arrow-left" />Semua arahan</a>
+        <header class="mb-6">
+            @if ($directive->project)<p class="eyebrow">{{ $directive->project }}</p>@endif
+            <h1 class="page-title">{{ $directive->title }}</h1>
+            <div class="mt-4 flex items-center gap-3">
+                <progress class="bar flex-1" value="{{ $completed }}" max="{{ max(1, $taskCount) }}" aria-label="Progres arahan"></progress>
+                <p class="text-xs font-medium text-muted tabular-nums">{{ $completed }} dari {{ $taskCount }} selesai</p>
+            </div>
+        </header>
+
+        <section class="panel pad mb-6" aria-labelledby="summary">
+            <h2 id="summary" class="section-title">Rangkuman</h2>
+            <p class="mt-2 text-sm leading-relaxed whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">{{ $directive->summary }}</p>
+        </section>
+
+        <div class="grid gap-6">
+            @forelse ($stages as $stage => $tasks)
+                <section>
+                    <div class="mb-2 flex flex-wrap items-baseline justify-between gap-2 px-1">
+                        <h2 class="section-title">{{ $stage }}</h2>
+                        <span class="text-xs text-muted tabular-nums">{{ $tasks->where('is_completed', true)->count() }} dari {{ $tasks->count() }} selesai</span>
+                    </div>
+                    <ul class="panel rows overflow-hidden">
+                        @foreach ($tasks as $task)
+                            @include('tasks._row', ['onDashboard' => false])
+                        @endforeach
+                    </ul>
+                </section>
+            @empty
+                <x-empty-state title="Checklist ini kosong" icon="list-checks" />
+            @endforelse
+
+            @if ($directive->questions)
+                <section class="rounded-xl bg-warning-soft p-4 text-warning sm:p-6">
+                    <h2 class="section-title flex items-center gap-2"><x-icon name="alert" />Perlu dikonfirmasi</h2>
+                    <ul class="mt-3 list-disc space-y-1.5 pl-5 text-sm">
+                        @foreach ($directive->questions as $question)<li class="[overflow-wrap:anywhere]">{{ $question }}</li>@endforeach
+                    </ul>
+                </section>
+            @endif
+        </div>
+    </div>
+@endsection

@@ -1,0 +1,235 @@
+const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
+const list = document.getElementById('app-list');
+
+function toast(message, type = 'success') {
+    const container = document.getElementById('toasts');
+    if (!container) return;
+
+    const item = document.createElement('div');
+    item.className = 'toast';
+    item.dataset.type = type;
+    item.textContent = message;
+    container.append(item);
+    setTimeout(() => item.remove(), type === 'error' ? 7000 : 4500);
+}
+
+document.querySelectorAll('[data-toast]').forEach((item) => setTimeout(() => item.remove(), 4500));
+
+const confirmDialog = document.getElementById('confirm-dialog');
+
+function submitConfirmed(form, submitter) {
+    if (!form.isConnected) return;
+
+    form.dataset.confirmed = 'true';
+    form.requestSubmit(submitter ?? undefined);
+    delete form.dataset.confirmed;
+}
+
+function askConfirmation(form, submitter) {
+    if (!confirmDialog?.showModal) {
+        if (confirm(form.dataset.confirm)) submitConfirmed(form, submitter);
+        return;
+    }
+
+    confirmDialog.querySelector('#confirm-message').textContent = form.dataset.confirm;
+    confirmDialog.querySelector('[data-confirm-accept]').textContent = form.dataset.confirmLabel ?? 'Lanjutkan';
+    confirmDialog.returnValue = '';
+    confirmDialog.addEventListener('close', () => {
+        if (confirmDialog.returnValue === 'confirm') submitConfirmed(form, submitter);
+    }, { once: true });
+    confirmDialog.showModal();
+}
+
+window.matchMedia('(width >= 48rem)').addEventListener('change', ({ matches }) => {
+    const sidebar = document.getElementById('sidebar');
+    if (matches && sidebar?.matches(':popover-open')) sidebar.hidePopover();
+});
+
+let listRequest;
+
+async function refreshList(url, focusKey) {
+    listRequest?.abort();
+    const request = new AbortController();
+    listRequest = request;
+    list.setAttribute('aria-busy', 'true');
+
+    try {
+        const response = await fetch(url, {
+            headers: { 'X-Partial': '1', 'X-Requested-With': 'XMLHttpRequest' },
+            signal: request.signal,
+        });
+        if (!response.ok || response.redirected) return false;
+
+        const html = await response.text();
+        if (request.signal.aborted) return null;
+
+        list.innerHTML = html;
+        if (focusKey) {
+            list.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`)?.focus({ preventScroll: true });
+        }
+        return true;
+    } catch {
+        return request.signal.aborted ? null : false;
+    } finally {
+        if (listRequest === request) {
+            listRequest = null;
+            list.removeAttribute('aria-busy');
+        }
+    }
+}
+
+async function navigateList(url, focusKey) {
+    const refreshed = await refreshList(url, focusKey);
+    if (refreshed) {
+        history.replaceState(null, '', url);
+        return;
+    }
+
+    if (refreshed === false && !listRequest) location.assign(url);
+}
+
+let saving = false;
+
+document.addEventListener('submit', async (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+
+    if (form.dataset.confirm && !form.dataset.confirmed) {
+        event.preventDefault();
+        askConfirmation(form, event.submitter);
+        return;
+    }
+
+    if (form.matches('[data-search]') && list) {
+        event.preventDefault();
+        const url = new URL(form.action);
+        new FormData(form).forEach((value, key) => {
+            if (value !== '') url.searchParams.set(key, value);
+        });
+        await navigateList(url.href, 'search');
+        return;
+    }
+
+    if (!form.matches('[data-ajax]') || !list) return;
+    event.preventDefault();
+    if (saving) return;
+
+    saving = true;
+    const button = event.submitter;
+    if (button) button.disabled = true;
+
+    try {
+        const response = await fetch(form.action, {
+            method: 'POST',
+            headers: { 'X-CSRF-TOKEN': csrf, 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' },
+            body: new FormData(form),
+        });
+
+        if (response.status === 422) {
+            const data = await response.json();
+            const messages = Object.values(data.errors ?? {}).flat();
+            toast(messages[0] ?? 'Periksa kembali isian Anda.', 'error');
+            return;
+        }
+
+        if (response.status === 401 || response.status === 419 || (response.redirected && new URL(response.url).pathname === '/login')) {
+            toast('Sesi berakhir. Muat ulang halaman untuk masuk kembali.', 'error');
+            return;
+        }
+
+        if (!response.ok) {
+            toast('Perubahan gagal disimpan. Silakan coba lagi.', 'error');
+            return;
+        }
+
+        if (form.matches('[data-quick-add]')) {
+            form.reset();
+            form.querySelector('input[name="title"]')?.focus();
+        }
+
+        if (form.dataset.success) toast(form.dataset.success);
+
+        if (!await refreshList(location.href, button?.dataset.focusKey) && !listRequest) {
+            location.reload();
+        }
+    } catch {
+        toast('Koneksi terputus. Periksa daftar sebelum mencoba lagi.', 'error');
+    } finally {
+        if (button) button.disabled = false;
+        saving = false;
+    }
+});
+
+document.addEventListener('click', async (event) => {
+    const nav = event.target.closest('[data-nav]');
+    if (nav && list && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+        event.preventDefault();
+        await navigateList(nav.href, nav.dataset.focusKey);
+        return;
+    }
+
+    const toggle = event.target.closest('[data-toggle-password]');
+    if (toggle) {
+        const reveal = toggle.getAttribute('aria-pressed') !== 'true';
+        toggle.setAttribute('aria-pressed', String(reveal));
+        toggle.dataset.togglePassword.split(' ').forEach((id) => {
+            const input = document.getElementById(id);
+            if (input) input.type = reveal ? 'text' : 'password';
+        });
+        return;
+    }
+
+    const copy = event.target.closest('[data-copy]');
+    if (!copy) return;
+
+    const source = document.getElementById(copy.dataset.copy);
+    if (!source) return;
+
+    try {
+        await navigator.clipboard.writeText(source.textContent.trim());
+        toast('Disalin ke clipboard');
+    } catch {
+        for (let parent = source.parentElement; parent; parent = parent.parentElement) {
+            if (parent instanceof HTMLDetailsElement) parent.open = true;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(source);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        toast('Salin teks yang dipilih.');
+    }
+});
+
+let lastSignature;
+let lastAiCount;
+let checking = false;
+
+async function syncSignature() {
+    if (!list?.dataset.signatureUrl || checking || saving || listRequest || document.hidden) return;
+    if (list.contains(document.activeElement) || confirmDialog?.open) return;
+
+    checking = true;
+    try {
+        const response = await fetch(list.dataset.signatureUrl, { headers: { Accept: 'application/json' } });
+        if (!response.ok) return;
+        const { sig, ai } = await response.json();
+
+        if (lastSignature !== undefined && sig !== lastSignature) {
+            if (saving || listRequest || confirmDialog?.open || list.contains(document.activeElement) || !await refreshList(location.href)) return;
+            if (ai > lastAiCount) toast(`AI menambahkan ${ai - lastAiCount} tugas`);
+        }
+
+        lastSignature = sig;
+        lastAiCount = ai;
+    } catch {
+        // The next check retries after a network failure.
+    } finally {
+        checking = false;
+    }
+}
+
+if (list?.dataset.signatureUrl) {
+    syncSignature();
+    setInterval(syncSignature, 3000);
+}
