@@ -16,25 +16,39 @@
     </div>
 </fieldset>
 <label class="field">
+    Jenis pekerjaan
+    <select name="work_type" class="input">
+        @foreach (\App\Models\Task::WORK_TYPE_LABELS as $value => $label)
+            <option value="{{ $value }}" @selected(old('work_type', $editingTask?->work_type ?? 'execute') === $value)>{{ $label }}</option>
+        @endforeach
+    </select>
+</label>
+<div class="field">
+    <label for="task-pic-name">Nama PIC (opsional)</label>
+    <input id="task-pic-name" type="text" name="assignee" maxlength="120" value="{{ old('assignee', $editingTask?->assignee) }}" class="input"
+           placeholder="{{ $editingTask?->assignedUser?->name ?? 'Nama penanggung jawab' }}" @if ($editingTask?->assignedUser) aria-describedby="task-legacy-pic" @endif>
+    @if ($editingTask?->assignedUser)
+        <span class="hint" id="task-legacy-pic">Jika kosong, PIC mengikuti nama {{ $editingTask->assignedUser->name }} dari penugasan sebelumnya.</span>
+    @endif
+</div>
+<label class="field">
     Kategori
     <input type="text" name="category" maxlength="50" value="{{ old('category', $editingTask?->category) }}" placeholder="Misalnya Keuangan" class="input">
 </label>
 @if ($editingTask)
     <div class="field">
-        <span>Status</span>
+        <span>Status saat ini</span>
         <p class="task-status w-fit" data-status="{{ $editingTask->status }}">{{ \App\Models\Task::STATUS_LABELS[$editingTask->status] }}</p>
     </div>
-    <label class="field">
-        Nama PIC dari arahan
-        <input type="text" name="assignee" maxlength="120" value="{{ old('assignee', $editingTask->assignee) }}" placeholder="Nama yang disebutkan" class="input">
-    </label>
 @endif
 <label class="field">
-    Akun PIC
-    <select name="assigned_user_id" class="input">
-        <option value="">Belum ditugaskan</option>
-        @foreach ($assignableUsers as $person)
-            <option value="{{ $person->id }}" @selected((string) old('assigned_user_id', $editingTask?->assigned_user_id) === (string) $person->id)>{{ $person->name }}{{ $person->is_active ? '' : ' (nonaktif)' }}</option>
+    {{ $editingTask ? 'Ubah status (opsional)' : 'Status awal' }}
+    <select name="status_change" class="input">
+        <option value="">{{ $editingTask ? 'Ikuti status saat ini' : 'Belum dikerjakan' }}</option>
+        @foreach (\App\Models\Task::STATUS_LABELS as $value => $label)
+            @if ($editingTask || $value !== \App\Models\Task::STATUS_TODO)
+                <option value="{{ $value }}" @selected(old('status_change') === $value)>{{ $label }}</option>
+            @endif
         @endforeach
     </select>
 </label>
@@ -42,3 +56,17 @@
     Deskripsi
     <textarea name="description" rows="{{ $editingTask ? 5 : 2 }}" maxlength="2000" placeholder="Catatan atau kriteria selesai" class="input">{{ old('description', $editingTask?->description) }}</textarea>
 </label>
+<fieldset class="follow-up-fields sm:col-span-2">
+    <legend>Tindak lanjut</legend>
+    <p class="hint">Tugas berstatus Menunggu muncul di agenda Hari ini saat tanggal tindak lanjut tiba. Tenggat tetap mengikuti tanggal penyelesaian tugas.</p>
+    <div class="follow-up-inputs">
+        <label class="field">
+            Tanggal tindak lanjut
+            <input type="date" name="follow_up_date" value="{{ old('follow_up_date', $editingTask?->follow_up_date?->toDateString()) }}" class="input">
+        </label>
+        <label class="field">
+            Catatan tindak lanjut
+            <textarea name="follow_up_note" rows="2" maxlength="1000" class="input" placeholder="Apa yang perlu ditanyakan atau diperiksa?">{{ old('follow_up_note', $editingTask?->follow_up_note) }}</textarea>
+        </label>
+    </div>
+</fieldset>

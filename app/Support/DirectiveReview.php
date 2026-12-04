@@ -23,7 +23,7 @@ class DirectiveReview
                 $baseline = $this->tasks->snapshot($directive);
                 $items = [];
                 foreach ($baseline as $taskId => $fields) {
-                    $items[] = Arr::only($fields, DirectivePayload::TASK_FIELDS) + ['task_id' => $taskId, 'selected' => true];
+                    $items[] = Arr::only($fields, DirectivePayload::REVIEW_TASK_FIELDS) + ['task_id' => $taskId, 'selected' => true];
                 }
 
                 $directive->update([

@@ -2,12 +2,16 @@
     $overdue = $task->due_date && ! $task->is_completed && $task->due_date->toDateString() < now('Asia/Jakarta')->toDateString();
 @endphp
 <div class="task-meta">
-    @if ($name = $task->assignedUser?->name ?? $task->assignee)<span class="meta"><x-icon name="user" />PIC {{ $name }}</span>@endif
+    <span class="meta"><x-icon name="{{ match ($task->work_type) { 'monitor' => 'eye', 'decision' => 'flag', default => 'list-checks' } }}" />{{ \App\Models\Task::WORK_TYPE_LABELS[$task->work_type] }}</span>
+    @if (($name = $task->picName()) !== null)<span class="meta"><x-icon name="user" />PIC {{ $name }}</span>@endif
     @if (! ($inBoard ?? false) && in_array($task->status, ['in_progress', 'waiting'], true))
         <span class="task-status" data-status="{{ $task->status }}">{{ \App\Models\Task::STATUS_LABELS[$task->status] }}</span>
     @endif
     @if ($task->due_date)
-        <span class="meta {{ $overdue ? 'badge badge-danger' : '' }}"><x-icon name="calendar" /><span class="sr-only">Tenggat</span><time datetime="{{ $task->due_date->toDateString() }}">{{ $task->due_date->locale('id')->translatedFormat('d M Y') }}</time>{{ $overdue ? ' · lewat' : '' }}</span>
+        <span class="meta {{ $overdue ? 'badge badge-danger' : '' }}"><x-icon name="calendar" />Tenggat <time datetime="{{ $task->due_date->toDateString() }}">{{ $task->due_date->locale('id')->translatedFormat('d M Y') }}</time>{{ $overdue ? ' · lewat' : '' }}</span>
+    @endif
+    @if ($task->follow_up_date)
+        <span class="meta"><x-icon name="upcoming" />Tindak lanjut <time datetime="{{ $task->follow_up_date->toDateString() }}">{{ $task->follow_up_date->locale('id')->translatedFormat('d M Y') }}</time></span>
     @endif
     @if ($task->priority === 'high')
         <span class="badge badge-warn"><x-icon name="flag" class="size-3" />Prioritas tinggi</span>

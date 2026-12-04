@@ -5,6 +5,7 @@ namespace App\Support;
 use App\Models\Task;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class DirectivePayload
@@ -16,6 +17,8 @@ class DirectivePayload
     public const DETAIL_FIELDS = ['title', 'project', 'summary', 'questions'];
 
     public const TASK_FIELDS = ['title', 'stage', 'assignee', 'due_date', 'priority', 'description'];
+
+    public const REVIEW_TASK_FIELDS = [...self::TASK_FIELDS, 'work_type'];
 
     public const AI_INSTRUCTIONS = <<<'TEXT'
         Ubah chat arahan atau catatan rapat yang saya kirim menjadi rangkuman dan checklist kerja dalam bahasa Indonesia.
@@ -39,7 +42,7 @@ class DirectivePayload
     public static function validateReview(array $input, int $linkedTaskCount): array
     {
         $form = Validator::make($input, [
-            'new_task' => ['nullable', 'array:'.implode(',', self::TASK_FIELDS)],
+            'new_task' => ['nullable', 'array:'.implode(',', self::REVIEW_TASK_FIELDS)],
         ])->validate();
 
         $input['tasks'] ??= [];
@@ -65,7 +68,7 @@ class DirectivePayload
     /** @return array{title: string, project: ?string, summary: string, questions: list<string>, tasks: list<array<string,mixed>>} */
     private static function normalize(array $input, bool $review, int $maxTaskRows = self::MAX_TASKS): array
     {
-        $taskFields = $review ? [...self::TASK_FIELDS, 'task_id', 'selected'] : self::TASK_FIELDS;
+        $taskFields = $review ? [...self::REVIEW_TASK_FIELDS, 'task_id', 'selected'] : self::TASK_FIELDS;
         $data = Validator::make($input, [
             'title' => ['required', 'string', 'max:150'],
             'project' => ['nullable', 'string', 'max:50'],
@@ -81,6 +84,7 @@ class DirectivePayload
             'tasks.*.priority' => ['nullable', 'in:'.implode(',', Task::PRIORITIES)],
             'tasks.*.description' => ['nullable', 'string', 'max:2000'],
             ...($review ? [
+                'tasks.*.work_type' => ['nullable', Rule::in(array_keys(Task::WORK_TYPE_LABELS))],
                 'tasks.*.task_id' => ['nullable', 'integer', 'min:1', 'distinct'],
                 'tasks.*.selected' => ['required', 'boolean'],
             ] : []),
@@ -98,6 +102,7 @@ class DirectivePayload
                 'due_date' => $task['due_date'] ?? null,
                 'priority' => $task['priority'] ?? 'medium',
                 'description' => self::optionalText($task['description'] ?? null),
+                ...($review && isset($task['work_type']) ? ['work_type' => $task['work_type']] : []),
                 ...($review ? [
                     'task_id' => isset($task['task_id']) ? (int) $task['task_id'] : null,
                     'selected' => (bool) $task['selected'],

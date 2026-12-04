@@ -191,6 +191,56 @@
         padding: 1rem clamp(1rem, 2.5vw, 1.5rem);
     }
 
+    .weekly-report { container-type: inline-size; }
+
+    .report-week-nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: .3rem;
+        margin-bottom: 1.25rem;
+        border-block: 1px solid var(--line);
+        padding-block: .65rem;
+    }
+
+    .report-week-nav [aria-current=date] {
+        color: var(--accent);
+    }
+
+    .report-date-form {
+        display: flex;
+        gap: .5rem;
+        align-items: center;
+        min-width: 0;
+        margin-inline-start: auto;
+    }
+
+    .report-date-form .input { width: auto; }
+    .report-empty, .report-range { color: var(--muted); font-size: .875rem; }
+    .report-empty, .report-item { padding: .9rem clamp(1rem, 2.5vw, 1.5rem); }
+    .report-range { padding: .7rem clamp(1rem, 2.5vw, 1.5rem); border-bottom: 1px solid var(--line); }
+    .report-open-header { display: grid; gap: .3rem; margin: 1.8rem 0 .9rem; }
+    .report-open-sections { display: grid; align-items: start; gap: 1rem; }
+    .report-item { display: grid; min-width: 0; gap: .35rem; }
+    .report-task-title { width: fit-content; font-size: .94rem; font-weight: 600; overflow-wrap: anywhere; }
+    .report-item-meta { display: flex; flex-wrap: wrap; gap: .35rem 1rem; font-size: .77rem; color: var(--muted); }
+    .report-item-meta:empty { display: none; }
+    .report-item-meta span { display: inline; max-width: 100%; overflow-wrap: anywhere; }
+    .report-item-meta .icon { display: inline; width: .85rem; height: .85rem; margin-inline-end: .25rem; vertical-align: -.1em; }
+    .report-note, .report-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
+    .report-note { color: var(--muted); font-size: .875rem; }
+    .report-summary { padding-block: .8rem 1rem; border-top: 1px solid var(--line); font-size: .8rem; line-height: 1.65; }
+
+    @container (max-width: 32rem) {
+        .report-date-form { width: 100%; }
+        .report-date-form .input { flex: 1; min-width: 0; }
+    }
+
+    @container (min-width: 42rem) {
+        .report-open-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .report-open-sections > :last-child { grid-column: 1 / -1; }
+    }
+
     .draft-details,
     .draft-task,
     .account-section {

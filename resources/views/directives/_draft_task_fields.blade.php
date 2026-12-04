@@ -1,5 +1,6 @@
 @php
     $field = fn (string $property): string => $value("{$key}.{$property}", $item[$property] ?? '');
+    $workType = $value("{$key}.work_type", $item['work_type'] ?? ($required ? 'execute' : ''));
 @endphp
 
 <div class="grid gap-4 sm:grid-cols-2">
@@ -8,12 +9,21 @@
         <input name="{{ $name }}[title]" maxlength="255" @required($required) class="input" value="{{ $field('title') }}">
     </label>
     <label class="field">
-        Tahap
-        <input name="{{ $name }}[stage]" maxlength="80" @required($required && ! isset($item['task_id'])) class="input" value="{{ $field('stage') }}">
+        Jenis pekerjaan
+        <select name="{{ $name }}[work_type]" class="input">
+            @unless ($required)<option value="">Bawaan (Saya kerjakan)</option>@endunless
+            @foreach (\App\Models\Task::WORK_TYPE_LABELS as $type => $label)
+                <option value="{{ $type }}" @selected($workType === $type)>{{ $label }}</option>
+            @endforeach
+        </select>
     </label>
     <label class="field">
-        PIC yang disebutkan
+        Nama PIC
         <input name="{{ $name }}[assignee]" maxlength="120" class="input" value="{{ $field('assignee') }}">
+    </label>
+    <label class="field sm:col-span-2">
+        Tahap
+        <input name="{{ $name }}[stage]" maxlength="80" @required($required && ! isset($item['task_id'])) class="input" value="{{ $field('stage') }}">
     </label>
     <label class="field">
         Tenggat

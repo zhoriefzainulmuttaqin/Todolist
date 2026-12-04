@@ -23,6 +23,7 @@
             $section = match (true) {
                 request()->routeIs('directives.*', 'connect') => 'Asisten AI',
                 request()->routeIs('admin.*') => 'Administrasi',
+                request()->routeIs('reports.weekly') => 'Rangkuman mingguan',
                 default => 'Tugas',
             };
             $isArchive = request()->routeIs('tasks.archive')
@@ -56,6 +57,7 @@
                                 <a class="ws-nav-link" href="{{ route('tasks.index', ($view === 'all' ? [] : ['view' => $view]) + (isset($displayQuery['layout']) ? ['layout' => $displayQuery['layout']] : [])) }}"
                                     @if(request()->routeIs('tasks.index') && ($agenda ?? 'all') === $view) aria-current="page" @endif><x-icon :name="$icon" />{{ $label }}</a>
                             @endforeach
+                            <a class="ws-nav-link" href="{{ route('reports.weekly') }}" @if(request()->routeIs('reports.weekly')) aria-current="page" @endif><x-icon name="calendar" />Rangkuman mingguan</a>
                             <a class="ws-nav-link" href="{{ route('tasks.archive') }}" @if($isArchive) aria-current="page" @endif><x-icon name="inbox" />Arsip</a>
                         </div>
                     @endcan

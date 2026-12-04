@@ -48,9 +48,15 @@
                 $tones = ['add' => 'badge-good', 'update' => 'badge-warn', 'archive' => 'badge-danger', 'conflict' => 'badge-danger'];
                 $fieldLabels = [
                     'title' => 'Nama tugas', 'stage' => 'Tahap', 'assignee' => 'PIC yang disebutkan', 'due_date' => 'Tenggat',
-                    'priority' => 'Prioritas', 'description' => 'Deskripsi', 'category' => 'Kategori',
+                    'priority' => 'Prioritas', 'description' => 'Deskripsi', 'category' => 'Kategori', 'work_type' => 'Jenis pekerjaan',
                 ];
                 $priorities = ['low' => 'Rendah', 'medium' => 'Sedang', 'high' => 'Tinggi'];
+                $workTypes = \App\Models\Task::WORK_TYPE_LABELS;
+                $displayValue = static fn ($field, $value) => match ($field) {
+                    'priority' => $priorities[$value] ?? '–',
+                    'work_type' => $workTypes[$value ?? 'execute'] ?? '–',
+                    default => $value ?? '–',
+                };
             @endphp
             <div class="grid gap-5">
                 <section class="panel pad document-summary" aria-labelledby="summary">
@@ -85,11 +91,12 @@
                                         <h3 class="min-w-0 font-semibold [overflow-wrap:anywhere]">{{ $item['title'] }}</h3>
                                         <span class="badge {{ $tones[$kind] ?? '' }}">{{ $labels[$kind] }}</span>
                                     </div>
-                                    <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+                                    <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+                                        <span class="badge"><span class="sr-only">Jenis pekerjaan</span> {{ $workTypes[$item['work_type'] ?? 'execute'] }}</span>
                                         @if ($item['stage'])<span class="[overflow-wrap:anywhere]">{{ $item['stage'] }}</span>@endif
-                                        @if ($assignedName)<span class="[overflow-wrap:anywhere]">PIC akun {{ $assignedName }}</span>@endif
-                                        @if ($item['assignee'] && $item['assignee'] !== $assignedName)
-                                            <span class="[overflow-wrap:anywhere]">PIC yang disebutkan {{ $item['assignee'] }}</span>
+                                        @if ($assignedName)<span class="[overflow-wrap:anywhere]">PIC {{ $assignedName }}</span>@endif
+                                        @if ($item['assignee'] !== null && $item['assignee'] !== $assignedName)
+                                            <span class="[overflow-wrap:anywhere]">{{ $assignedName ? 'Disebut dalam arahan' : 'PIC' }} {{ $item['assignee'] }}</span>
                                         @endif
                                         @if ($item['due_date'])
                                             <time datetime="{{ $item['due_date'] }}">{{ $item['due_date'] }}</time>
@@ -113,8 +120,8 @@
                                                             <span class="text-xs text-danger">Berubah pada tugas</span>
                                                         @endif
                                                     </dt>
-                                                    <dd class="whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">Saat ini {{ $before ?? '–' }}</dd>
-                                                    <dd class="whitespace-pre-wrap [overflow-wrap:anywhere]">Usulan {{ $after ?? '–' }}</dd>
+                                                    <dd class="whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">Saat ini {{ $displayValue($field, $before) }}</dd>
+                                                    <dd class="whitespace-pre-wrap [overflow-wrap:anywhere]">Usulan {{ $displayValue($field, $after) }}</dd>
                                                 </div>
                                             @endforeach
                                         </dl>

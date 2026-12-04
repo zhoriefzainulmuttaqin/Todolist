@@ -6,6 +6,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ConnectController;
 use App\Http\Controllers\DirectiveController;
 use App\Http\Controllers\TaskController;
+use App\Http\Controllers\WeeklyReportController;
 use Illuminate\Support\Facades\Route;
 
 Route::redirect('/', '/tasks');
@@ -39,9 +40,11 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::put('tasks/{task}', [TaskController::class, 'update'])->name('tasks.update');
         Route::get('tasks/{task}/history', [TaskController::class, 'history'])->name('tasks.history');
         Route::patch('tasks/{task}/status', [TaskController::class, 'status'])->name('tasks.status');
+        Route::patch('tasks/{task}/focus', [TaskController::class, 'focus'])->name('tasks.focus');
         Route::patch('tasks/{task}/restore', [TaskController::class, 'restore'])->name('tasks.restore');
         Route::patch('tasks/{task}/toggle', [TaskController::class, 'toggle'])->name('tasks.toggle');
         Route::delete('tasks/{task}', [TaskController::class, 'destroy'])->name('tasks.destroy');
+        Route::get('reports/weekly', WeeklyReportController::class)->name('reports.weekly');
     });
 
     // AI connector (per-user token)

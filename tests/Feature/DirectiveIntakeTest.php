@@ -385,6 +385,39 @@ class DirectiveIntakeTest extends TestCase
         $this->assertDatabaseCount('tasks', 0);
     }
 
+    public function test_review_classifies_tasks_before_publish_and_keeps_the_classification_through_revision(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $this->actingAs($user)->post('/directives/import', ['payload' => json_encode($this->directive(), JSON_THROW_ON_ERROR)])->assertRedirect();
+        $directive = $user->directives()->firstOrFail();
+        $location = "/directives/{$directive->id}";
+        $draft = $this->editableDirective();
+        $draft['tasks'][0]['work_type'] = 'monitor';
+        $draft['tasks'][1]['work_type'] = 'decision';
+        $draft['new_task'] = ['title' => '', 'work_type' => ''];
+
+        $this->patch($location.'/review', $draft)->assertRedirect($location.'/review');
+        $this->get($location.'/review')->assertOk()->assertSee('Saya pantau')->assertSee('Perlu keputusan');
+        $this->post($location.'/publish', ['version' => 2])->assertRedirect($location);
+        $task = $directive->tasks()->where('title', $draft['tasks'][0]['title'])->firstOrFail();
+        $this->assertSame('monitor', $task->work_type);
+        $this->assertSame('Maya', $task->assignee);
+        $this->assertNull($task->assigned_user_id);
+        $decision = $directive->tasks()->where('title', $draft['tasks'][1]['title'])->firstOrFail();
+        $this->assertSame('decision', $decision->work_type);
+
+        $this->post($location.'/revision')->assertRedirect($location.'/review');
+        $revision = $directive->refresh()->draft_payload;
+        $revision['version'] = $directive->draft_version;
+        unset($revision['tasks'][0]['work_type']);
+        $revision['tasks'][1]['work_type'] = 'execute';
+        $this->patch($location.'/review', $revision)->assertRedirect($location.'/review');
+        $this->post($location.'/publish', ['version' => $revision['version'] + 1])->assertRedirect($location);
+        $this->assertSame('monitor', $task->refresh()->work_type);
+        $this->assertSame('execute', $decision->refresh()->work_type);
+        $this->assertSame(2, $directive->tasks()->count());
+    }
+
     private function editableDirective(): array
     {
         $draft = $this->directive();

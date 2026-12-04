@@ -58,6 +58,10 @@
         </div>
     </header>
 
+    @if ($errors->any())
+        <div class="mb-4">@include('layouts.errors')</div>
+    @endif
+
     @can('tasks.create')
         <form method="POST" action="{{ route('tasks.store') }}" data-ajax data-quick-add data-success="Tugas ditambahkan" class="task-composer">
             @csrf
@@ -66,7 +70,7 @@
                 <input type="text" name="title" value="{{ old('title') }}" placeholder="Tambah tugas baru…" required maxlength="255" autocomplete="off" aria-label="Tambah tugas">
             </label>
             <button type="submit" class="btn btn-primary task-composer-submit">Tambah</button>
-            <details class="task-composer-details" @if($errors->any()) open @endif>
+            <details class="task-composer-details" @if($errors->any() && ! $errors->has('focused')) open @endif>
                 <summary class="disclosure">{{ $defaultDueDate ? 'Detail · '.$chosenDay->locale('id')->translatedFormat('j M') : 'Detail opsional' }}</summary>
                 <div class="task-composer-fields">
                     <label class="field">
@@ -76,9 +80,6 @@
                     @include('tasks._fields', ['editingTask' => null])
                 </div>
             </details>
-            @if ($errors->any())
-                <div class="col-span-full">@include('layouts.errors')</div>
-            @endif
         </form>
     @endcan
 

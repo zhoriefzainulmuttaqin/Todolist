@@ -39,7 +39,7 @@ class DirectiveTaskWriter
                 $kind = $task ? 'archive' : 'omit';
             } elseif ($taskId === null) {
                 $kind = 'add';
-                $values = Arr::only($item, DirectivePayload::TASK_FIELDS) + [
+                $values = Arr::only($item, DirectivePayload::REVIEW_TASK_FIELDS) + [
                     'directive_id' => $directive->id,
                     'category' => $draft['project'],
                     'source' => 'ai',
@@ -47,8 +47,8 @@ class DirectiveTaskWriter
             } elseif ($task === null) {
                 $kind = 'conflict';
             } else {
-                $original = $draft['base_tasks'][$taskId];
-                $desired = Arr::only($item, DirectivePayload::TASK_FIELDS);
+                $original = $draft['base_tasks'][$taskId] + ['work_type' => Task::WORK_TYPE_EXECUTE];
+                $desired = Arr::only($item, DirectivePayload::REVIEW_TASK_FIELDS);
                 if ($draft['project'] !== $directive->project && $original['category'] === $directive->project) {
                     $desired['category'] = $draft['project'];
                 }
@@ -107,7 +107,7 @@ class DirectiveTaskWriter
         return $directive->tasks()->active()->where('user_id', $directive->user_id)->orderBy('id');
     }
 
-    /** @return array{title: string, stage: ?string, assignee: ?string, due_date: ?string, priority: string, description: ?string, category: ?string} */
+    /** @return array{title: string, stage: ?string, assignee: ?string, due_date: ?string, priority: string, description: ?string, category: ?string, work_type: string} */
     private function fields(Task $task): array
     {
         return [
@@ -118,6 +118,7 @@ class DirectiveTaskWriter
             'priority' => $task->priority,
             'description' => $task->description,
             'category' => $task->category,
+            'work_type' => $task->work_type,
         ];
     }
 }

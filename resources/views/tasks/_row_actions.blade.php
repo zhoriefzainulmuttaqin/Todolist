@@ -1,4 +1,7 @@
 @php($rowQuery = $onDashboard ? ($displayQuery ?? []) + ($filterQuery ?? []) + ['from' => 'tasks'] : [])
+@if ($onDashboard)
+    @include('tasks._focus', ['focusContext' => 'list'])
+@endif
 @can('update', $task)
     <a class="btn btn-quiet btn-icon" href="{{ route('tasks.edit', ['task' => $task, ...$rowQuery]) }}" aria-label="Edit tugas {{ $task->title }}" title="Edit"><x-icon name="edit" /></a>
 @endcan

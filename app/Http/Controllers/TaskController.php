@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Task;
 use App\Models\TaskActivity;
 use App\Models\User;
+use App\Support\DailyTaskFocus;
 use App\Support\TaskLifecycle;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
@@ -19,10 +20,11 @@ use Illuminate\View\View;
 
 class TaskController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, DailyTaskFocus $focus): View
     {
         $user = $request->user();
         $display = $this->displayOptions($request);
+        $focusedIds = $focus->visibleIds($user, $display['today']->toDateString());
         $scope = $this->agendaScope($user, $display);
         $filtered = $this->completionScope(clone $scope, $display['filter']);
         $taskQuery = (clone $filtered)->with(['user', 'assignedUser'])
@@ -48,7 +50,10 @@ class TaskController extends Controller
                 default => '',
             });
 
-        $data = $display + [
+        $visible = Task::visibleTo($user)->active();
+        $legacyPic = $display['pic'];
+        $data = $display + $this->personalPanels($user, $display, $focusedIds) + [
+            'focusedTaskIds' => $focusedIds,
             'tasks' => $tasks,
             'groups' => $groups,
             'unscheduledCount' => $unscheduledCount,
@@ -60,9 +65,11 @@ class TaskController extends Controller
             'archiveCount' => $user->can('tasks.delete')
                 ? $this->archivableScope($filtered, $user, $display)->count()
                 : 0,
-            'picOptions' => User::query()->whereIn('id', Task::visibleTo($user)->active()->select('assigned_user_id'))
-                ->orderBy('name')->get(['id', 'name']),
-            'assignableUsers' => $user->can('tasks.create') ? $this->assignableUsers() : collect(),
+            'picNames' => (clone $visible)->leftJoin('users as pic_accounts', 'pic_accounts.id', '=', 'tasks.assigned_user_id')
+                ->selectRaw("coalesce(nullif(tasks.assignee, ''), pic_accounts.name) as pic_name")
+                ->distinct()->orderBy('pic_name')->pluck('pic_name')->reject(fn ($name): bool => $name === null)->values(),
+            'picOptions' => $legacyPic === null ? new Collection : User::query()->whereKey($legacyPic)
+                ->whereIn('id', $visible->select('assigned_user_id'))->get(['id', 'name']),
         ];
 
         return $request->header('X-Partial')
@@ -70,16 +77,37 @@ class TaskController extends Controller
             : view('tasks.index', $data);
     }
 
-    public function signature(Request $request): JsonResponse
+    private function personalPanels(User $user, array $display, array $focusedIds): array
+    {
+        if ($display['agenda'] !== 'today') {
+            return ['focusTasks' => new Collection, 'followUpTasks' => new Collection, 'decisionTasks' => new Collection];
+        }
+
+        $scope = Task::inWorkload($user)->active()->with(['user', 'assignedUser']);
+        $focusRows = Task::visibleTo($user)->active()->with(['user', 'assignedUser'])->whereKey($focusedIds)->get();
+
+        return [
+            'focusTasks' => $focusRows->sortBy(fn (Task $task): int => array_search($task->id, $focusedIds, true))->values(),
+            'followUpTasks' => (clone $scope)->where('status', Task::STATUS_WAITING)
+                ->where('follow_up_date', '<', $display['today']->addDay()->toDateString())
+                ->orderBy('follow_up_date')->orderBy('id')->get(),
+            'decisionTasks' => $scope->where('work_type', 'decision')->where('is_completed', false)
+                ->orderByRaw('case when due_date is null then 1 else 0 end')->orderBy('due_date')->orderBy('id')->get(),
+        ];
+    }
+
+    public function signature(Request $request, DailyTaskFocus $focus): JsonResponse
     {
         $scope = Task::visibleTo($request->user())->active();
         $stats = (clone $scope)->toBase()->selectRaw(
             "count(*) as total, max(updated_at) as latest, max(id) as last_id, sum(case when source = 'ai' then 1 else 0 end) as ai"
         )->first();
         $lastActivity = TaskActivity::query()->whereIn('task_id', $scope->select('id'))->max('id');
+        $day = now('Asia/Jakarta')->toDateString();
+        $focusedIds = $focus->visibleIds($request->user(), $day);
 
         return response()->json([
-            'sig' => md5(implode('|', [$stats->total, $stats->latest, $stats->last_id, $lastActivity])),
+            'sig' => md5(implode('|', [$stats->total, $stats->latest, $stats->last_id, $lastActivity, $day, ...$focusedIds])),
             'ai' => (int) $stats->ai,
         ]);
     }
@@ -99,7 +127,6 @@ class TaskController extends Controller
             'task' => $task,
             'returnQuery' => $this->returnQuery($request),
             'returnUrl' => $this->taskReturnUrl($request, $task),
-            'assignableUsers' => $this->assignableUsers($task->assigned_user_id),
         ]);
     }
 
@@ -131,6 +158,15 @@ class TaskController extends Controller
         $lifecycle->changeStatus($request->user(), $task, $data['status']);
 
         return redirect($this->taskReturnUrl($request, $task))->with('status', 'Status tugas diperbarui.');
+    }
+
+    public function focus(Request $request, Task $task, DailyTaskFocus $focus): RedirectResponse
+    {
+        $request->validate(['focused' => ['required', 'boolean']]);
+        $focused = $request->boolean('focused');
+        $focus->set($request->user(), $task, now('Asia/Jakarta')->toDateString(), $focused);
+
+        return back()->with('status', $focused ? 'Ditambahkan ke fokus hari ini.' : 'Dilepas dari fokus hari ini.');
     }
 
     public function destroy(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse
@@ -226,6 +262,7 @@ class TaskController extends Controller
             'filter' => $filterQuery['filter'] ?? 'all',
             'search' => $filterQuery['q'] ?? '',
             'pic' => $filterQuery['pic'] ?? null,
+            'picName' => $filterQuery['pic_name'] ?? null,
         ];
     }
 
@@ -250,7 +287,12 @@ class TaskController extends Controller
                     ->whereDate('due_date', '<', $month->addMonth()->toDateString())));
         }
 
-        if ($display['pic'] !== null) {
+        if ($display['picName'] !== null) {
+            $picName = $display['picName'];
+            $scope->where(fn (Builder $query) => $query->where('assignee', $picName)
+                ->orWhere(fn (Builder $account) => $account->where(fn (Builder $manual) => $manual->whereNull('assignee')->orWhere('assignee', ''))
+                    ->whereHas('assignedUser', fn (Builder $pic) => $pic->where('name', $picName))));
+        } elseif ($display['pic'] !== null) {
             $scope->where('assigned_user_id', $display['pic']);
         }
         if ($display['search'] !== '') {
@@ -286,14 +328,6 @@ class TaskController extends Controller
     private function ownedOrManaged(Builder $scope, User $user): Builder
     {
         return $scope->when(! $user->can('tasks.view-all'), fn (Builder $query) => $query->where('user_id', $user->id));
-    }
-
-    private function assignableUsers(?int $currentPic = null): Collection
-    {
-        return User::query()->where(fn (Builder $query) => $query
-            ->where('is_active', true)
-            ->when($currentPic, fn (Builder $active) => $active->orWhere('id', $currentPic)))
-            ->orderBy('name')->get(['id', 'name', 'is_active']);
     }
 
     private function taskReturnUrl(Request $request, Task $task): string
@@ -351,11 +385,14 @@ class TaskController extends Controller
         $filter = $request->query('filter');
         $search = $request->query('q');
         $pic = filter_var($request->query('pic'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $name = $request->query('pic_name');
+        $picName = is_string($name) && mb_strlen(trim($name)) <= 255 ? trim($name) : '';
 
         return array_filter([
             'filter' => in_array($filter, ['active', 'completed'], true) ? $filter : null,
             'q' => is_string($search) ? trim($search) : null,
-            'pic' => $pic === false ? null : $pic,
+            'pic' => $pic === false || $picName !== '' ? null : $pic,
+            'pic_name' => $picName,
         ], fn ($value) => $value !== null && $value !== '');
     }
 
@@ -370,9 +407,17 @@ class TaskController extends Controller
             'priority' => ['nullable', Rule::in(Task::PRIORITIES)],
             'category' => ['nullable', 'string', 'max:50'],
             'due_date' => ['nullable', 'date'],
+            'work_type' => ['sometimes', 'required', Rule::in(array_keys(Task::WORK_TYPE_LABELS))],
+            'status_change' => ['sometimes', 'nullable', Rule::in(Task::STATUSES)],
+            'follow_up_date' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+            'follow_up_note' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'assignee' => ['nullable', 'string', 'max:120'],
             'assigned_user_id' => ['sometimes', 'nullable', 'integer', $pic],
         ]);
+        if (isset($data['status_change'])) {
+            $data['status'] = $data['status_change'];
+        }
+        unset($data['status_change']);
         $data['priority'] ??= 'medium';
 
         return $data;

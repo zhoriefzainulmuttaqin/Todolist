@@ -2,6 +2,11 @@
     $clearSearchUrl = route('tasks.index', $displayQuery + array_diff_key($filterQuery, ['q' => true]));
 @endphp
 
+@if ($agenda === 'today')
+    @include('tasks._today')
+    <h2 class="section-title mb-3">Daftar berdasarkan tenggat</h2>
+@endif
+
 <div class="task-overview">
     <nav class="task-counts" aria-label="Saring berdasarkan status">
         @foreach (['all' => ['Semua', 'list-checks'], 'active' => ['Aktif', 'board'], 'completed' => ['Selesai', 'check']] as $key => [$label, $icon])
@@ -30,15 +35,18 @@
             <input type="hidden" name="{{ $field }}" value="{{ $value }}">
         @endforeach
         @if ($filter !== 'all')<input type="hidden" name="filter" value="{{ $filter }}">@endif
-        @if ($picOptions->isNotEmpty() || $pic !== null)
+        @if ($picNames->isNotEmpty() || $picName !== null || $pic !== null)
             <label class="sr-only" for="task-pic-filter">Saring menurut PIC</label>
-            <select id="task-pic-filter" name="pic" class="input">
-                <option value="">Semua PIC</option>
-                @if ($pic !== null && ! $picOptions->contains('id', $pic))
-                    <option value="{{ $pic }}" selected>PIC terpilih</option>
+            @if ($pic !== null && $picName === null)
+                <input type="hidden" name="pic" value="{{ $pic }}">
+            @endif
+            <select id="task-pic-filter" name="pic_name" class="input">
+                <option value="">{{ $pic !== null && $picName === null ? ($picOptions->firstWhere('id', $pic)?->name ?? 'PIC terpilih') : 'Semua PIC' }}</option>
+                @if ($picName !== null && ! $picNames->containsStrict($picName))
+                    <option value="{{ $picName }}" selected>{{ $picName }}</option>
                 @endif
-                @foreach ($picOptions as $picOption)
-                    <option value="{{ $picOption->id }}" @selected($pic === $picOption->id)>{{ $picOption->name }}</option>
+                @foreach ($picNames as $name)
+                    <option value="{{ $name }}" @selected($picName === $name)>{{ $name }}</option>
                 @endforeach
             </select>
         @endif
@@ -49,6 +57,13 @@
         </div>
     </form>
 </section>
+
+@if ($picName !== null || $pic !== null)
+    <p class="mb-3 text-sm text-muted [overflow-wrap:anywhere]">
+        PIC {{ $picName ?? $picOptions->firstWhere('id', $pic)?->name ?? 'terpilih' }} ·
+        <a class="link" href="{{ route('tasks.index', $displayQuery + array_diff_key($filterQuery, ['pic' => true, 'pic_name' => true])) }}" data-nav data-focus-key="search">Hapus filter PIC</a>
+    </p>
+@endif
 
 @if ($search !== '')
     <p class="mb-3 text-sm text-muted [overflow-wrap:anywhere]">
@@ -68,7 +83,7 @@
             'completed' => 'Belum ada tugas selesai',
             default => match ($agenda) {
                 'upcoming' => 'Belum ada tugas mendatang',
-                'today' => 'Tidak ada tugas hari ini',
+                'today' => 'Tidak ada tenggat yang perlu ditangani',
                 'date' => 'Tidak ada tugas pada tanggal ini',
                 default => 'Belum ada tugas',
             },

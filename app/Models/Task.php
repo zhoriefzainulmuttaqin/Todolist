@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'user_id', 'title', 'description', 'priority', 'category', 'source', 'due_date',
     'is_completed', 'directive_id', 'stage', 'assignee', 'status', 'assigned_user_id',
+    'work_type', 'follow_up_date', 'follow_up_note',
 ])]
 class Task extends Model
 {
@@ -20,6 +21,14 @@ class Task extends Model
     use HasFactory;
 
     public const PRIORITIES = ['low', 'medium', 'high'];
+
+    public const WORK_TYPE_EXECUTE = 'execute';
+
+    public const WORK_TYPE_LABELS = [
+        self::WORK_TYPE_EXECUTE => 'Saya kerjakan',
+        'monitor' => 'Saya pantau',
+        'decision' => 'Perlu keputusan',
+    ];
 
     public const STATUS_TODO = 'todo';
 
@@ -43,6 +52,7 @@ class Task extends Model
         'is_completed' => false,
         'priority' => 'medium',
         'source' => 'manual',
+        'work_type' => self::WORK_TYPE_EXECUTE,
     ];
 
     protected static function booted(): void
@@ -60,6 +70,7 @@ class Task extends Model
     {
         return [
             'due_date' => 'date',
+            'follow_up_date' => 'date',
             'is_completed' => 'boolean',
             'archived_at' => 'datetime',
             'assigned_user_id' => 'integer',
@@ -81,6 +92,11 @@ class Task extends Model
         return $this->hasMany(TaskActivity::class);
     }
 
+    public function picName(): ?string
+    {
+        return $this->assignee !== null && $this->assignee !== '' ? $this->assignee : $this->assignedUser?->name;
+    }
+
     public function scopeActive(Builder $query): Builder
     {
         return $query->whereNull('archived_at');
@@ -96,6 +112,11 @@ class Task extends Model
             return $query;
         }
 
+        return $query->inWorkload($user);
+    }
+
+    public function scopeInWorkload(Builder $query, User $user): Builder
+    {
         return $query->where(fn (Builder $query): Builder => $query
             ->where('user_id', $user->id)
             ->orWhere(fn (Builder $assigned): Builder => $assigned->active()->where('assigned_user_id', $user->id)));

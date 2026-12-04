@@ -16,6 +16,7 @@ class TaskLifecycle
     private const EDITABLE_FIELDS = [
         'title', 'description', 'priority', 'category', 'due_date', 'stage',
         'assignee', 'status', 'assigned_user_id', 'is_completed',
+        'work_type', 'follow_up_date', 'follow_up_note',
     ];
 
     public function create(User $actor, array $attributes, string $channel = 'web'): Task
@@ -123,6 +124,9 @@ class TaskLifecycle
             'priority' => $task->priority,
             'category' => $task->category,
             'due_date' => $task->due_date?->toDateString(),
+            'work_type' => $task->work_type,
+            'follow_up_date' => $task->follow_up_date?->toDateString(),
+            'follow_up_note' => $task->follow_up_note,
             'stage' => $task->stage,
             'assignee' => $task->assignee,
             'status' => $task->status,

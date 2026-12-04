@@ -8,10 +8,12 @@
         $channels = ['web' => 'Web', 'mcp' => 'MCP', 'api' => 'API'];
         $fields = ['title' => 'Nama tugas', 'description' => 'Deskripsi', 'status' => 'Status', 'priority' => 'Prioritas',
             'category' => 'Kategori', 'due_date' => 'Tenggat', 'assignee' => 'Nama PIC', 'assigned_user_id' => 'Akun PIC',
-            'stage' => 'Tahap', 'is_completed' => 'Selesai', 'archived_at' => 'Waktu arsip'];
+            'stage' => 'Tahap', 'is_completed' => 'Selesai', 'archived_at' => 'Waktu arsip', 'work_type' => 'Jenis pekerjaan',
+            'follow_up_date' => 'Tanggal tindak lanjut', 'follow_up_note' => 'Catatan tindak lanjut'];
         $format = static fn ($value, $field) => match (true) {
             $value === null || $value === '' => '—',
             $field === 'status' => \App\Models\Task::STATUS_LABELS[$value] ?? $value,
+            $field === 'work_type' => \App\Models\Task::WORK_TYPE_LABELS[$value] ?? $value,
             is_bool($value) => $value ? 'Ya' : 'Tidak',
             default => $value,
         };

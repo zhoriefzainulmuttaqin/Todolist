@@ -34,12 +34,13 @@
                     <p class="mt-0.5 flex justify-center sm:hidden" aria-hidden="true"><span class="calendar-task-count">{{ $dayTasks->count() }}</span></p>
                     <ul class="mt-1 hidden gap-1 sm:grid">
                         @foreach ($dayTasks->take(3) as $task)
-                            <li class="min-w-0">
+                            <li class="calendar-event-row">
                                 @can('update', $task)
                                     <a class="calendar-event {{ $task->is_completed ? 'calendar-event-done' : '' }}" title="{{ $task->title }}" href="{{ route('tasks.edit', ['task' => $task, ...$displayQuery, ...$filterQuery, 'from' => 'tasks']) }}">{{ $task->title }}</a>
                                 @else
                                     <span class="calendar-event {{ $task->is_completed ? 'calendar-event-done' : '' }}" title="{{ $task->title }}">{{ $task->title }}</span>
                                 @endcan
+                                @include('tasks._focus', ['focusContext' => 'calendar'])
                             </li>
                         @endforeach
                         @if ($dayTasks->count() > 3)
