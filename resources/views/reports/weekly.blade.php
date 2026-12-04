@@ -27,10 +27,9 @@
             <a class="btn btn-quiet btn-icon" href="{{ route('reports.weekly', ['date' => $weekStart->subWeek()->toDateString()]) }}" aria-label="Pekan sebelumnya" title="Pekan sebelumnya"><x-icon name="chevron-left" /></a>
             <a class="btn btn-quiet" href="{{ route('reports.weekly') }}" @if ($today->betweenIncluded($weekStart, $weekEnd)) aria-current="date" @endif>Pekan ini</a>
             <a class="btn btn-quiet btn-icon" href="{{ route('reports.weekly', ['date' => $weekStart->addWeek()->toDateString()]) }}" aria-label="Pekan berikutnya" title="Pekan berikutnya"><x-icon name="chevron-right" /></a>
-            <form method="GET" action="{{ route('reports.weekly') }}" class="report-date-form">
-                <label for="report-date" class="sr-only">Tanggal dalam pekan yang ingin dilihat</label>
-                <input type="date" name="date" id="report-date" value="{{ $weekStart->toDateString() }}" required class="input">
-                <button type="submit" class="btn">Lihat pekan</button>
+            <form method="GET" action="{{ route('reports.weekly') }}" class="date-navigation-form">
+                <x-date-field name="date" label="Pilih pekan" :value="$weekStart->toDateString()" required submit-on-select />
+                <button type="submit" class="btn" data-date-fallback>Lihat pekan</button>
             </form>
         </nav>
 

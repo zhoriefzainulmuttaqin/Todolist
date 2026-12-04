@@ -1,3 +1,7 @@
+import { initializeDatePicker } from './date-picker';
+
+initializeDatePicker();
+
 const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
 const list = document.getElementById('app-list');
 
@@ -47,6 +51,26 @@ window.matchMedia('(width >= 48rem)').addEventListener('change', ({ matches }) =
 
 let listRequest;
 
+function syncTaskDateNavigation(url) {
+    const navigation = document.querySelector('[data-task-date-navigation]');
+    if (!navigation) return;
+
+    const filters = new URL(url).searchParams;
+    const fields = navigation.querySelectorAll('[data-task-date-filter]');
+    for (const field of fields) {
+        field.value = filters.get(field.name) ?? '';
+        field.disabled = !field.value;
+    }
+    for (const link of navigation.querySelectorAll('a')) {
+        const target = new URL(link.href);
+        for (const field of fields) {
+            if (field.disabled) target.searchParams.delete(field.name);
+            else target.searchParams.set(field.name, field.value);
+        }
+        link.href = target.href;
+    }
+}
+
 async function refreshList(url, focusKey) {
     listRequest?.abort();
     const request = new AbortController();
@@ -90,6 +114,7 @@ async function navigateList(url, focusKey) {
     const refreshed = await refreshList(url, focusKey);
     if (refreshed) {
         history.replaceState(null, '', url);
+        syncTaskDateNavigation(url);
         return;
     }
 

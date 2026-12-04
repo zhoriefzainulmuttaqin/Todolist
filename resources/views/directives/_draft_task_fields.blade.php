@@ -25,10 +25,7 @@
         Tahap
         <input name="{{ $name }}[stage]" maxlength="80" @required($required && ! isset($item['task_id'])) class="input" value="{{ $field('stage') }}">
     </label>
-    <label class="field">
-        Tenggat
-        <input type="date" name="{{ $name }}[due_date]" class="input" value="{{ $field('due_date') }}">
-    </label>
+    <x-date-field :name="$name.'[due_date]'" label="Tenggat" :value="$field('due_date')" />
     <label class="field">
         Prioritas
         <select name="{{ $name }}[priority]" class="input">

@@ -1,8 +1,5 @@
 @if ($editingTask)
-    <label class="field">
-        Tenggat
-        <input type="date" name="due_date" value="{{ old('due_date', $editingTask->due_date?->toDateString()) }}" class="input">
-    </label>
+    <x-date-field name="due_date" label="Tenggat" :value="old('due_date', $editingTask->due_date?->toDateString())" />
 @endif
 <fieldset class="field">
     <legend class="mb-1.5">Prioritas</legend>
@@ -60,10 +57,7 @@
     <legend>Tindak lanjut</legend>
     <p class="hint">Tugas berstatus Menunggu muncul di agenda Hari ini saat tanggal tindak lanjut tiba. Tenggat tetap mengikuti tanggal penyelesaian tugas.</p>
     <div class="follow-up-inputs">
-        <label class="field">
-            Tanggal tindak lanjut
-            <input type="date" name="follow_up_date" value="{{ old('follow_up_date', $editingTask?->follow_up_date?->toDateString()) }}" class="input">
-        </label>
+        <x-date-field name="follow_up_date" label="Tanggal tindak lanjut" :value="old('follow_up_date', $editingTask?->follow_up_date?->toDateString())" />
         <label class="field">
             Catatan tindak lanjut
             <textarea name="follow_up_note" rows="2" maxlength="1000" class="input" placeholder="Apa yang perlu ditanyakan atau diperiksa?">{{ old('follow_up_note', $editingTask?->follow_up_note) }}</textarea>

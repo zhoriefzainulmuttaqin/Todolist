@@ -207,15 +207,7 @@
         color: var(--accent);
     }
 
-    .report-date-form {
-        display: flex;
-        gap: .5rem;
-        align-items: center;
-        min-width: 0;
-        margin-inline-start: auto;
-    }
-
-    .report-date-form .input { width: auto; }
+    .report-week-nav .date-navigation-form { margin-inline-start: auto; }
     .report-empty, .report-range { color: var(--muted); font-size: .875rem; }
     .report-empty, .report-item { padding: .9rem clamp(1rem, 2.5vw, 1.5rem); }
     .report-range { padding: .7rem clamp(1rem, 2.5vw, 1.5rem); border-bottom: 1px solid var(--line); }
@@ -230,11 +222,6 @@
     .report-note, .report-summary { white-space: pre-wrap; overflow-wrap: anywhere; }
     .report-note { color: var(--muted); font-size: .875rem; }
     .report-summary { padding-block: .8rem 1rem; border-top: 1px solid var(--line); font-size: .8rem; line-height: 1.65; }
-
-    @container (max-width: 32rem) {
-        .report-date-form { width: 100%; }
-        .report-date-form .input { flex: 1; min-width: 0; }
-    }
 
     @container (min-width: 42rem) {
         .report-open-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }

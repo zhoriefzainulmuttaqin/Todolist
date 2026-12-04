@@ -113,6 +113,7 @@
                 </div>
             </form>
         </dialog>
+        <x-date-picker-dialog />
     @else
         <main id="content" class="guest-workspace">
             @yield('content')

@@ -33,25 +33,26 @@
         </div>
 
         <div class="task-page-tools">
-            <details class="task-date-picker">
-                <summary class="btn"><x-icon name="calendar" />Pilih tanggal</summary>
-                <div class="date-picker-body panel">
-                    @if ($canStepDays)
-                        <a class="btn btn-quiet btn-icon" href="{{ route('tasks.index', $layoutQuery + ['view' => 'date', 'date' => $chosenDay->subDay()->toDateString()] + $filterQuery) }}" aria-label="Hari sebelumnya" title="Hari sebelumnya"><x-icon name="chevron-left" /></a>
-                    @endif
-                    <form method="GET" action="{{ route('tasks.index') }}" class="flex min-w-0 flex-1 items-center gap-1">
-                        <input type="hidden" name="view" value="date">
-                        @foreach ($layoutQuery + $filterQuery as $field => $value)
-                            <input type="hidden" name="{{ $field }}" value="{{ $value }}">
-                        @endforeach
-                        <input class="input flex-1 sm:w-auto sm:flex-none" type="date" name="date" required value="{{ $chosenDay->toDateString() }}" aria-label="Pilih tanggal">
-                        <button class="btn" type="submit">Lihat</button>
-                    </form>
-                    @if ($canStepDays)
-                        <a class="btn btn-quiet btn-icon" href="{{ route('tasks.index', $layoutQuery + ['view' => 'date', 'date' => $chosenDay->addDay()->toDateString()] + $filterQuery) }}" aria-label="Hari berikutnya" title="Hari berikutnya"><x-icon name="chevron-right" /></a>
-                    @endif
-                </div>
-            </details>
+            <div class="task-date-navigation" data-task-date-navigation>
+                @if ($canStepDays)
+                    <a class="btn btn-quiet btn-icon" href="{{ route('tasks.index', $layoutQuery + ['view' => 'date', 'date' => $chosenDay->subDay()->toDateString()] + $filterQuery) }}" aria-label="Hari sebelumnya" title="Hari sebelumnya"><x-icon name="chevron-left" /></a>
+                @endif
+                <form method="GET" action="{{ route('tasks.index') }}" class="date-navigation-form">
+                    <input type="hidden" name="view" value="date">
+                    @foreach ($layoutQuery as $field => $value)
+                        <input type="hidden" name="{{ $field }}" value="{{ $value }}">
+                    @endforeach
+                    @foreach (['q', 'filter', 'pic', 'pic_name'] as $field)
+                        <input type="hidden" name="{{ $field }}" value="{{ $filterQuery[$field] ?? '' }}"
+                               @disabled(! isset($filterQuery[$field])) data-task-date-filter>
+                    @endforeach
+                    <x-date-field name="date" label="Pilih tanggal" :value="$chosenDay->toDateString()" required submit-on-select />
+                    <button class="btn" type="submit" data-date-fallback>Lihat</button>
+                </form>
+                @if ($canStepDays)
+                    <a class="btn btn-quiet btn-icon" href="{{ route('tasks.index', $layoutQuery + ['view' => 'date', 'date' => $chosenDay->addDay()->toDateString()] + $filterQuery) }}" aria-label="Hari berikutnya" title="Hari berikutnya"><x-icon name="chevron-right" /></a>
+                @endif
+            </div>
             @can('tasks.create')
                 <a class="btn" href="{{ route('directives.create') }}"><x-icon name="sparkles" />Impor dari chat AI</a>
             @endcan
@@ -73,10 +74,7 @@
             <details class="task-composer-details" @if($errors->any() && ! $errors->has('focused')) open @endif>
                 <summary class="disclosure">{{ $defaultDueDate ? 'Detail · '.$chosenDay->locale('id')->translatedFormat('j M') : 'Detail opsional' }}</summary>
                 <div class="task-composer-fields">
-                    <label class="field">
-                        Tenggat
-                        <input type="date" name="due_date" value="{{ old('due_date', $defaultDueDate) }}" class="input">
-                    </label>
+                    <x-date-field name="due_date" label="Tenggat" :value="old('due_date', $defaultDueDate)" />
                     @include('tasks._fields', ['editingTask' => null])
                 </div>
             </details>

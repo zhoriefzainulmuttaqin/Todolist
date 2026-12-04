@@ -2,6 +2,7 @@
 @import './workspace.css';
 @import './tasks.css';
 @import './management.css';
+@import './calendar.css';
 
 @theme {
     --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif;
@@ -171,15 +172,6 @@
     button.task-check:hover > span { @apply border-accent bg-accent-soft text-accent; }
     .task-check[aria-pressed=true] > span, .task-check[data-completed=true] > span { @apply border-accent bg-accent text-on-accent; }
     .task-actions { @apply flex shrink-0 items-center empty:hidden; }
-
-    /* Calendar */
-    .calendar-day { @apply min-h-14 min-w-0 border-r border-b border-line p-1 sm:min-h-28 sm:p-1.5; }
-    .calendar-day:nth-child(7n) { @apply border-r-0; }
-    .calendar-date { @apply mx-auto grid size-8 place-items-center rounded-full text-xs font-medium tabular-nums transition-colors hover:bg-soft sm:mx-0 sm:size-7 sm:text-sm; }
-    .calendar-date[aria-current=date] { @apply bg-accent font-semibold text-on-accent; }
-    .calendar-event { @apply block truncate rounded-md bg-accent-soft px-1.5 py-1 text-xs font-medium text-accent; }
-    .calendar-event-done { @apply bg-soft text-muted line-through; }
-    a.calendar-event:hover { @apply underline; }
 
     /* Disclosure */
     .disclosure { @apply flex min-h-10 items-center justify-between gap-3 rounded-lg text-sm font-semibold; list-style: none; }
