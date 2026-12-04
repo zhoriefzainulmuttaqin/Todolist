@@ -3,11 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\Task;
+use App\Models\TaskActivity;
+use App\Models\User;
+use App\Support\TaskLifecycle;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -17,6 +22,181 @@ class TaskController extends Controller
     public function index(Request $request): View
     {
         $user = $request->user();
+        $display = $this->displayOptions($request);
+        $scope = $this->agendaScope($user, $display);
+        $filtered = $this->completionScope(clone $scope, $display['filter']);
+        $taskQuery = (clone $filtered)->with(['user', 'assignedUser'])
+            ->when(in_array($display['agenda'], ['today', 'upcoming'], true), fn (Builder $query) => $query->orderBy('due_date'))
+            ->orderBy('is_completed')
+            ->orderByRaw("case priority when 'high' then 0 when 'medium' then 1 else 2 end")
+            ->orderBy('due_date')
+            ->latest('id');
+
+        $month = $display['month'];
+        $tasks = $month
+            ? (clone $taskQuery)->whereNotNull('due_date')->get()
+            : $taskQuery->paginate(30)->withQueryString();
+        $unscheduledCount = $month ? (clone $filtered)->whereNull('due_date')->count() : 0;
+
+        $total = $scope->count();
+        $done = (clone $scope)->where('is_completed', true)->count();
+        $groups = $month
+            ? $tasks->groupBy(fn (Task $task) => $task->due_date->toDateString())
+            : $tasks->getCollection()->groupBy(fn (Task $task): string => match ($display['agenda']) {
+                'upcoming' => $task->due_date->toDateString(),
+                'today' => $task->due_date->toDateString() < $display['agendaDate'] ? 'overdue' : $display['agendaDate'],
+                default => '',
+            });
+
+        $data = $display + [
+            'tasks' => $tasks,
+            'groups' => $groups,
+            'unscheduledCount' => $unscheduledCount,
+            'counts' => ['all' => $total, 'active' => $total - $done, 'completed' => $done],
+            'progress' => $total ? (int) round($done / $total * 100) : 0,
+            'boardCounts' => $display['layout'] === 'board'
+                ? (clone $filtered)->select('status')->selectRaw('count(*) as total')->groupBy('status')->pluck('total', 'status')
+                : collect(),
+            'archiveCount' => $user->can('tasks.delete')
+                ? $this->archivableScope($filtered, $user, $display)->count()
+                : 0,
+            'picOptions' => User::query()->whereIn('id', Task::visibleTo($user)->active()->select('assigned_user_id'))
+                ->orderBy('name')->get(['id', 'name']),
+            'assignableUsers' => $user->can('tasks.create') ? $this->assignableUsers() : collect(),
+        ];
+
+        return $request->header('X-Partial')
+            ? view('tasks._list', $data)
+            : view('tasks.index', $data);
+    }
+
+    public function signature(Request $request): JsonResponse
+    {
+        $scope = Task::visibleTo($request->user())->active();
+        $stats = (clone $scope)->toBase()->selectRaw(
+            "count(*) as total, max(updated_at) as latest, max(id) as last_id, sum(case when source = 'ai' then 1 else 0 end) as ai"
+        )->first();
+        $lastActivity = TaskActivity::query()->whereIn('task_id', $scope->select('id'))->max('id');
+
+        return response()->json([
+            'sig' => md5(implode('|', [$stats->total, $stats->latest, $stats->last_id, $lastActivity])),
+            'ai' => (int) $stats->ai,
+        ]);
+    }
+
+    public function store(Request $request, TaskLifecycle $lifecycle): RedirectResponse
+    {
+        $lifecycle->create($request->user(), $this->validated($request));
+
+        return back()->with('status', 'Tugas ditambahkan.');
+    }
+
+    public function edit(Request $request, Task $task): View
+    {
+        Gate::authorize('update', $task);
+
+        return view('tasks.edit', [
+            'task' => $task,
+            'returnQuery' => $this->returnQuery($request),
+            'returnUrl' => $this->taskReturnUrl($request, $task),
+            'assignableUsers' => $this->assignableUsers($task->assigned_user_id),
+        ]);
+    }
+
+    public function update(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse
+    {
+        Gate::authorize('update', $task);
+        $lifecycle->update($request->user(), $task, $this->validated($request, $task));
+
+        return redirect($this->taskReturnUrl($request, $task))->with('status', 'Tugas diperbarui.');
+    }
+
+    public function toggle(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse
+    {
+        Gate::authorize('updateStatus', $task);
+        $data = $request->validate(['status' => ['sometimes', 'required', Rule::in(Task::STATUSES)]]);
+        if (isset($data['status'])) {
+            $lifecycle->changeStatus($request->user(), $task, $data['status']);
+        } else {
+            $lifecycle->toggle($request->user(), $task);
+        }
+
+        return back();
+    }
+
+    public function status(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse
+    {
+        Gate::authorize('updateStatus', $task);
+        $data = $request->validate(['status' => ['required', Rule::in(Task::STATUSES)]]);
+        $lifecycle->changeStatus($request->user(), $task, $data['status']);
+
+        return redirect($this->taskReturnUrl($request, $task))->with('status', 'Status tugas diperbarui.');
+    }
+
+    public function destroy(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse
+    {
+        Gate::authorize('delete', $task);
+        $lifecycle->archive($request->user(), $task);
+
+        return back()->with('status', 'Tugas diarsipkan.');
+    }
+
+    public function clearCompleted(Request $request, TaskLifecycle $lifecycle): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user->can('tasks.delete'), 403);
+        $display = $this->displayOptions($request);
+        $filtered = $this->completionScope($this->agendaScope($user, $display), $display['filter']);
+        $scope = $this->archivableScope($filtered, $user, $display);
+
+        $count = DB::transaction(function () use ($scope, $lifecycle, $user): int {
+            $count = 0;
+            (clone $scope)->lockForUpdate()->eachById(function (Task $task) use ($lifecycle, $user, &$count): void {
+                $lifecycle->archive($user, $task);
+                $count++;
+            });
+
+            return $count;
+        }, attempts: 3);
+
+        return redirect()->route('tasks.index', $display['displayQuery'] + $display['filterQuery'])
+            ->with('status', $count > 0 ? "$count tugas selesai diarsipkan." : 'Tidak ada tugas selesai dalam tampilan ini.');
+    }
+
+    public function archive(Request $request): View
+    {
+        $user = $request->user();
+        $scope = Task::query()->whereNotNull('archived_at');
+        $this->ownedOrManaged($scope, $user);
+
+        return view('tasks.archive', [
+            'tasks' => $scope->with(['user', 'assignedUser'])->latest('archived_at')->latest('id')->paginate(30),
+        ]);
+    }
+
+    public function restore(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse
+    {
+        Gate::authorize('restore', $task);
+        $lifecycle->restore($request->user(), $task);
+
+        return redirect()->route('tasks.archive')->with('status', 'Tugas dipulihkan ke daftar tugas.');
+    }
+
+    public function history(Request $request, Task $task): View
+    {
+        Gate::authorize('view', $task);
+
+        return view('tasks.history', [
+            'task' => $task,
+            'activities' => $task->activities()->latest('id')->paginate(30),
+            'returnUrl' => $request->query('from') === 'archive'
+                ? route('tasks.archive')
+                : $this->taskReturnUrl($request, $task),
+        ]);
+    }
+
+    private function displayOptions(Request $request): array
+    {
         $today = now('Asia/Jakarta')->toImmutable()->startOfDay();
         $agendaQuery = $this->agendaQuery($request, $today->toDateString());
         $agenda = $agendaQuery['view'] ?? 'all';
@@ -30,12 +210,30 @@ class TaskController extends Controller
                 default => $today->format('Y-m'),
             })
             : null;
-        $filter = in_array($request->query('filter'), ['active', 'completed'], true) ? $request->query('filter') : 'all';
-        $search = $request->query('q');
-        $search = is_string($search) ? trim($search) : '';
+        $month = $calendarMonth === null ? null : CarbonImmutable::createFromFormat('!Y-m', $calendarMonth, 'Asia/Jakarta');
+        $filterQuery = $this->filterQuery($request);
 
-        $scope = Task::visibleTo($user);
-        match ($agenda) {
+        return [
+            'agenda' => $agenda,
+            'agendaDate' => $agendaDate,
+            'agendaQuery' => $agendaQuery,
+            'layout' => $layout,
+            'layoutQuery' => $layout === 'list' ? [] : ['layout' => $layout],
+            'displayQuery' => $agendaQuery + $layoutQuery + ($calendarMonth ? ['month' => $calendarMonth] : []),
+            'filterQuery' => $filterQuery,
+            'month' => $month,
+            'today' => $today,
+            'filter' => $filterQuery['filter'] ?? 'all',
+            'search' => $filterQuery['q'] ?? '',
+            'pic' => $filterQuery['pic'] ?? null,
+        ];
+    }
+
+    private function agendaScope(User $user, array $display): Builder
+    {
+        $agendaDate = $display['agendaDate'];
+        $scope = Task::visibleTo($user)->active();
+        match ($display['agenda']) {
             'today' => $scope->where(fn (Builder $query) => $query
                 ->whereDate('due_date', $agendaDate)
                 ->orWhere(fn (Builder $overdue) => $overdue->whereDate('due_date', '<', $agendaDate)->where('is_completed', false))),
@@ -45,136 +243,73 @@ class TaskController extends Controller
             default => $scope,
         };
 
-        $month = null;
-        if ($calendarMonth !== null) {
-            $month = CarbonImmutable::createFromFormat('!Y-m', $calendarMonth, 'Asia/Jakarta');
+        if ($month = $display['month']) {
             $scope->where(fn (Builder $query) => $query->whereNull('due_date')
                 ->orWhere(fn (Builder $dated) => $dated
                     ->whereDate('due_date', '>=', $month->toDateString())
                     ->whereDate('due_date', '<', $month->addMonth()->toDateString())));
         }
 
-        $taskQuery = (clone $scope)->with('user')
-            ->when($filter === 'active', fn ($q) => $q->where('is_completed', false))
-            ->when($filter === 'completed', fn ($q) => $q->where('is_completed', true))
-            ->when($search !== '', fn ($q) => $q->where(fn ($q) => $q
-                ->where('title', 'like', "%{$search}%")
-                ->orWhere('description', 'like', "%{$search}%")
-                ->orWhere('assignee', 'like', "%{$search}%")
-                ->orWhere('stage', 'like', "%{$search}%")
-                ->orWhere('category', 'like', "%{$search}%")))
-            ->when(in_array($agenda, ['today', 'upcoming'], true), fn (Builder $query) => $query->orderBy('due_date'))
-            ->orderBy('is_completed')
-            ->orderByRaw("case priority when 'high' then 0 when 'medium' then 1 else 2 end")
-            ->orderBy('due_date')
-            ->latest('id');
+        if ($display['pic'] !== null) {
+            $scope->where('assigned_user_id', $display['pic']);
+        }
+        if ($display['search'] !== '') {
+            $term = '%'.$display['search'].'%';
+            $scope->where(fn (Builder $query) => $query
+                ->where('title', 'like', $term)
+                ->orWhere('description', 'like', $term)
+                ->orWhere('assignee', 'like', $term)
+                ->orWhere('stage', 'like', $term)
+                ->orWhere('category', 'like', $term)
+                ->orWhereHas('assignedUser', fn (Builder $pic) => $pic->where('name', 'like', $term)));
+        }
 
-        $tasks = $month
-            ? (clone $taskQuery)->whereNotNull('due_date')->get()
-            : $taskQuery->paginate(30)->withQueryString();
-        $unscheduledCount = $month
-            ? (clone $taskQuery)->reorder()->whereNull('due_date')->count()
-            : 0;
-
-        $total = $scope->count();
-        $done = (clone $scope)->where('is_completed', true)->count();
-        $groups = $month
-            ? $tasks->groupBy(fn (Task $task) => $task->due_date->toDateString())
-            : $tasks->getCollection()->groupBy(fn (Task $task): string => match ($agenda) {
-                'upcoming' => $task->due_date->toDateString(),
-                'today' => $task->due_date->toDateString() < $agendaDate ? 'overdue' : $agendaDate,
-                default => '',
-            });
-
-        $data = [
-            'tasks' => $tasks,
-            'groups' => $groups,
-            'agenda' => $agenda,
-            'agendaDate' => $agendaDate,
-            'agendaQuery' => $agendaQuery,
-            'layout' => $layout,
-            'layoutQuery' => $layout === 'list' ? [] : ['layout' => $layout],
-            'displayQuery' => $agendaQuery + $layoutQuery + ($calendarMonth ? ['month' => $calendarMonth] : []),
-            'month' => $month,
-            'unscheduledCount' => $unscheduledCount,
-            'today' => $today,
-            'filter' => $filter,
-            'search' => $search,
-            'counts' => ['all' => $total, 'active' => $total - $done, 'completed' => $done],
-            'progress' => $total ? (int) round($done / $total * 100) : 0,
-        ];
-
-        return $request->header('X-Partial')
-            ? view('tasks._list', $data)
-            : view('tasks.index', $data);
+        return $scope;
     }
 
-    /** Lightweight fingerprint so the UI can detect changes made by AI agents. */
-    public function signature(Request $request): JsonResponse
+    private function completionScope(Builder $scope, string $filter): Builder
     {
-        $q = fn () => Task::visibleTo($request->user());
-
-        return response()->json([
-            'sig' => md5($q()->count().'|'.$q()->max('updated_at').'|'.$q()->max('id')),
-            'ai' => $q()->where('source', 'ai')->count(),
-        ]);
+        return match ($filter) {
+            'active' => $scope->where('is_completed', false),
+            'completed' => $scope->where('is_completed', true),
+            default => $scope,
+        };
     }
 
-    public function store(Request $request): RedirectResponse
+    private function archivableScope(Builder $filtered, User $user, array $display): Builder
     {
-        Task::create($this->validated($request) + ['user_id' => $request->user()->id]);
+        $scope = (clone $filtered)->where('is_completed', true)->when($display['month'], fn (Builder $query) => $query->whereNotNull('due_date'));
 
-        return back()->with('status', 'Tugas ditambahkan.');
+        return $this->ownedOrManaged($scope, $user);
     }
 
-    public function edit(Request $request, Task $task): View
+    private function ownedOrManaged(Builder $scope, User $user): Builder
     {
-        Gate::authorize('update', $task);
-
-        return view('tasks.edit', [
-            'task' => $task,
-            'displayQuery' => $this->agendaQuery($request, now('Asia/Jakarta')->toDateString()) + $this->layoutQuery($request),
-        ]);
+        return $scope->when(! $user->can('tasks.view-all'), fn (Builder $query) => $query->where('user_id', $user->id));
     }
 
-    public function update(Request $request, Task $task): RedirectResponse
+    private function assignableUsers(?int $currentPic = null): Collection
     {
-        Gate::authorize('update', $task);
-        $task->update($this->validated($request) + $request->validate([
-            'assignee' => ['nullable', 'string', 'max:120'],
-        ]));
-
-        $displayQuery = $this->agendaQuery($request, now('Asia/Jakarta')->toDateString()) + $this->layoutQuery($request);
-        $redirect = $displayQuery === [] && $task->directive_id && $task->user_id === $request->user()->id
-            ? redirect()->route('directives.show', $task->directive_id)
-            : redirect()->route('tasks.index', $displayQuery);
-
-        return $redirect->with('status', 'Tugas diperbarui.');
+        return User::query()->where(fn (Builder $query) => $query
+            ->where('is_active', true)
+            ->when($currentPic, fn (Builder $active) => $active->orWhere('id', $currentPic)))
+            ->orderBy('name')->get(['id', 'name', 'is_active']);
     }
 
-    public function toggle(Task $task): RedirectResponse
+    private function taskReturnUrl(Request $request, Task $task): string
     {
-        Gate::authorize('update', $task);
-        $task->update(['is_completed' => ! $task->is_completed]);
+        $query = $this->returnQuery($request);
 
-        return back();
+        return $query === [] && $task->directive_id && $task->user_id === $request->user()->id
+            ? route('directives.show', $task->directive_id)
+            : route('tasks.index', array_diff_key($query, ['from' => true]));
     }
 
-    public function destroy(Task $task): RedirectResponse
+    private function returnQuery(Request $request): array
     {
-        Gate::authorize('delete', $task);
-        $task->delete();
-
-        return back()->with('status', 'Tugas dihapus.');
-    }
-
-    public function clearCompleted(Request $request): RedirectResponse
-    {
-        abort_unless($request->user()->can('tasks.delete'), 403);
-
-        Task::visibleTo($request->user())->where('is_completed', true)->delete();
-
-        return back()->with('status', 'Tugas selesai dibersihkan.');
+        return $this->agendaQuery($request, now('Asia/Jakarta')->toDateString())
+            + $this->layoutQuery($request) + $this->filterQuery($request)
+            + ($request->query('from') === 'tasks' ? ['from' => 'tasks'] : []);
     }
 
     /** @return array{view?: string, date?: string} */
@@ -211,14 +346,32 @@ class TaskController extends Controller
         return ['layout' => $layout];
     }
 
-    private function validated(Request $request): array
+    private function filterQuery(Request $request): array
     {
+        $filter = $request->query('filter');
+        $search = $request->query('q');
+        $pic = filter_var($request->query('pic'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+        return array_filter([
+            'filter' => in_array($filter, ['active', 'completed'], true) ? $filter : null,
+            'q' => is_string($search) ? trim($search) : null,
+            'pic' => $pic === false ? null : $pic,
+        ], fn ($value) => $value !== null && $value !== '');
+    }
+
+    private function validated(Request $request, ?Task $task = null): array
+    {
+        $pic = Rule::exists('users', 'id')->where(fn ($query) => $query->where(fn ($active) => $active
+            ->where('is_active', true)
+            ->when($task?->assigned_user_id, fn ($current) => $current->orWhere('id', $task->assigned_user_id))));
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
             'priority' => ['nullable', Rule::in(Task::PRIORITIES)],
             'category' => ['nullable', 'string', 'max:50'],
             'due_date' => ['nullable', 'date'],
+            'assignee' => ['nullable', 'string', 'max:120'],
+            'assigned_user_id' => ['sometimes', 'nullable', 'integer', $pic],
         ]);
         $data['priority'] ??= 'medium';
 

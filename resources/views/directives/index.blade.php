@@ -32,8 +32,12 @@
                         <h2 class="section-title">{{ $directive->title }}</h2>
                         <p class="mt-1.5 line-clamp-2 text-sm text-muted [overflow-wrap:anywhere]">{{ $directive->summary }}</p>
                         <div class="mt-auto flex items-center gap-3 pt-5">
-                            <progress class="bar flex-1" value="{{ $directive->completed_count }}" max="{{ max(1, $directive->tasks_count) }}" aria-hidden="true"></progress>
-                            <span class="badge {{ $isDone ? 'badge-good' : '' }} tabular-nums">{{ $directive->completed_count }} dari {{ $directive->tasks_count }} selesai</span>
+                            @if ($directive->isPublished())
+                                <progress class="bar flex-1" value="{{ $directive->completed_count }}" max="{{ max(1, $directive->tasks_count) }}" aria-hidden="true"></progress>
+                                <span class="badge {{ $isDone ? 'badge-good' : '' }} tabular-nums">{{ $directive->completed_count }} dari {{ $directive->tasks_count }} selesai</span>
+                            @else
+                                <span class="badge badge-warn">Draf</span>
+                            @endif
                         </div>
                     </a>
                 </li>

@@ -8,7 +8,7 @@
         <header class="page-header">
             <div>
                 <h1 class="page-title">Impor dari chat AI</h1>
-                <p class="page-subtitle">Ubah arahan dari Claude, ChatGPT, atau Gemini menjadi checklist.</p>
+                <p class="page-subtitle">Buat draf dari Claude, ChatGPT, atau Gemini untuk ditinjau sebelum diterbitkan.</p>
             </div>
         </header>
 
@@ -63,7 +63,7 @@ Arahan saya:
                     @include('layouts.errors')
                     <textarea id="payload" name="payload" rows="12" maxlength="160000" required spellcheck="false" aria-describedby="payload-help" aria-invalid="{{ $errors->any() ? 'true' : 'false' }}"
                               placeholder='{ "title": "…", "summary": "…", "tasks": […] }' class="input font-mono text-sm sm:text-xs">{{ old('payload') }}</textarea>
-                    <div class="flex justify-end"><button type="submit" class="btn btn-primary">Simpan arahan dan tugas</button></div>
+                    <div class="flex justify-end"><button type="submit" class="btn btn-primary">Buat draf</button></div>
                 </div>
             </form>
         </div>

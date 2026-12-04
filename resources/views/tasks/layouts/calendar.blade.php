@@ -36,7 +36,7 @@
                         @foreach ($dayTasks->take(3) as $task)
                             <li class="min-w-0">
                                 @can('update', $task)
-                                    <a class="calendar-event {{ $task->is_completed ? 'calendar-event-done' : '' }}" title="{{ $task->title }}" href="{{ route('tasks.edit', ['task' => $task, ...$displayQuery]) }}">{{ $task->title }}</a>
+                                    <a class="calendar-event {{ $task->is_completed ? 'calendar-event-done' : '' }}" title="{{ $task->title }}" href="{{ route('tasks.edit', ['task' => $task, ...$displayQuery, ...$filterQuery, 'from' => 'tasks']) }}">{{ $task->title }}</a>
                                 @else
                                     <span class="calendar-event {{ $task->is_completed ? 'calendar-event-done' : '' }}" title="{{ $task->title }}">{{ $task->title }}</span>
                                 @endcan

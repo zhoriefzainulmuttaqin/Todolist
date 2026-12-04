@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\DirectiveReview;
+use App\Support\DirectiveTaskWriter;
 use App\Support\SaveDirective;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -9,6 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 use JsonException;
+use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class DirectiveController extends Controller
 {
@@ -16,14 +19,23 @@ class DirectiveController extends Controller
     {
         return view('directives.index', [
             'directives' => $request->user()->directives()
-                ->withCount(['tasks', 'tasks as completed_count' => fn ($query) => $query->where('is_completed', true)])
+                ->select(['id', 'title', 'project', 'summary', 'published_at'])
+                ->withCount([
+                    'tasks' => fn ($query) => $query->active(),
+                    'tasks as completed_count' => fn ($query) => $query->active()->where('is_completed', true),
+                ])
                 ->latest('id')->paginate(20),
         ]);
     }
 
-    public function show(Request $request, string $id): View
+    public function show(Request $request, string $id): View|RedirectResponse
     {
-        $directive = $request->user()->directives()->with('tasks')->findOrFail($id);
+        $directive = $request->user()->directives()->findOrFail($id);
+        if (! $directive->isPublished()) {
+            return redirect()->route('directives.review', $directive);
+        }
+
+        $directive->load(['tasks' => fn ($query) => $query->active()->with('assignedUser')->orderBy('id')]);
 
         return view('directives.show', [
             'directive' => $directive,
@@ -54,19 +66,90 @@ class DirectiveController extends Controller
             throw ValidationException::withMessages(['payload' => 'Tempel satu objek JSON dari jawaban AI.']);
         }
 
-        $result = $save->handle($request->user(), $payload);
+        $directive = $save->handle($request->user(), $payload, 'web');
 
-        return redirect()->route('directives.show', $result['id'])->with('status', $result['created_count']
-            ? $result['created_count'].' tugas ditambahkan.'
-            : 'Arahan ini sudah tersimpan.');
+        return redirect()->to($save->result($directive)['url'])->with('status', match (true) {
+            $directive->wasRecentlyCreated => 'Draf tersimpan. Tinjau pilihan tugas sebelum menerbitkan.',
+            $directive->isPublished() => 'Arahan ini sudah diterbitkan.',
+            default => 'Draf arahan ini sudah tersimpan.',
+        });
     }
 
     public function storeFromApi(Request $request, SaveDirective $save): JsonResponse
     {
         abort_unless($request->user()->can('tasks.create'), 403);
 
-        $result = $save->handle($request->user(), $request->json()->all());
+        $directive = $save->handle($request->user(), $request->json()->all(), 'api');
 
-        return response()->json($result, $result['created_count'] ? 201 : 200);
+        return response()->json($save->result($directive), $directive->wasRecentlyCreated ? 201 : 200);
+    }
+
+    public function review(Request $request, string $id, DirectiveTaskWriter $tasks): View|RedirectResponse
+    {
+        $directive = $request->user()->directives()->findOrFail($id);
+        if ($directive->draft_payload === null) {
+            return redirect()->route('directives.show', $directive);
+        }
+
+        $editing = $request->boolean('edit');
+
+        return view('directives.review', [
+            'directive' => $directive,
+            'draft' => $directive->draft_payload,
+            'editing' => $editing,
+            'operations' => $editing ? [] : $tasks->plan($directive),
+        ]);
+    }
+
+    public function updateDraft(Request $request, string $id, DirectiveReview $review): RedirectResponse
+    {
+        $version = $request->validate(['version' => ['required', 'integer', 'min:1']])['version'];
+        try {
+            $review->update($request->user(), $id, (int) $version, $request->all());
+        } catch (ConflictHttpException $conflict) {
+            return $this->reviewConflict($request, $id, $conflict);
+        }
+
+        return redirect()->route('directives.review', $id)->with('status', 'Perubahan draf tersimpan.');
+    }
+
+    public function publish(Request $request, string $id, DirectiveReview $review): RedirectResponse
+    {
+        $version = $request->validate(['version' => ['required', 'integer', 'min:1']])['version'];
+        try {
+            $directive = $review->publish($request->user(), $id, (int) $version);
+        } catch (ConflictHttpException $conflict) {
+            return $this->reviewConflict($request, $id, $conflict);
+        }
+
+        return redirect()->route('directives.show', $directive)->with('status', 'Arahan diterbitkan.');
+    }
+
+    public function revise(Request $request, string $id, DirectiveReview $review): RedirectResponse
+    {
+        $directive = $review->revise($request->user(), $id);
+
+        return redirect()->route('directives.review', $directive);
+    }
+
+    public function cancelRevision(Request $request, string $id, DirectiveReview $review): RedirectResponse
+    {
+        $version = $request->validate(['version' => ['required', 'integer', 'min:1']])['version'];
+        try {
+            $review->cancelRevision($request->user(), $id, (int) $version);
+        } catch (ConflictHttpException $conflict) {
+            return $this->reviewConflict($request, $id, $conflict);
+        }
+
+        return redirect()->route('directives.show', $id)->with('status', 'Draf revisi dibatalkan.');
+    }
+
+    private function reviewConflict(Request $request, string $id, ConflictHttpException $conflict): RedirectResponse
+    {
+        if ($request->expectsJson()) {
+            throw $conflict;
+        }
+
+        return redirect()->route('directives.review', $id)->withErrors(['version' => $conflict->getMessage()]);
     }
 }

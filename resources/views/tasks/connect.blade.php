@@ -6,7 +6,7 @@
     @php
         $shown = $token ?: '<TOKEN_ANDA>';
         $instructions = \App\Support\DirectivePayload::AI_INSTRUCTIONS;
-        $gptInstructions = $instructions."\n".'Saat saya mengirim sebuah arahan untuk dicatat, panggil saveDirective sekali. Setelah berhasil, tampilkan jumlah tugas baru dan tautan yang dikembalikan action.';
+        $gptInstructions = $instructions."\n".'Saat saya mengirim arahan untuk dicatat, panggil saveDirective sekali. Tampilkan status dan tautan yang dikembalikan. Jika statusnya draft, minta saya membuka tautan untuk meninjau dan menerbitkan pilihan tugas di Todo AI.';
         $claudeCmd = 'claude mcp add --transport http todo "'.$url.'" --header "Authorization: Bearer '.$shown.'"';
         $geminiCmd = 'gemini mcp add --transport http --header "Authorization: Bearer '.$shown.'" todo "'.$url.'"';
     @endphp
@@ -71,7 +71,7 @@
                             <li>Di <strong class="text-ink">Customize → Connectors</strong>, tambahkan custom connector.</li>
                             <li>Masukkan <code id="mcp-url" class="inline-code">{{ $url }}</code> dan pilih <strong class="text-ink">No sign in</strong>. <button type="button" class="link" data-copy="mcp-url">Salin URL</button></li>
                             <li>Di <strong class="text-ink">Request headers</strong>, isi <code class="inline-code">Authorization</code> dengan <code class="inline-code">Bearer &lt;token pribadi&gt;</code>.</li>
-                            <li>Aktifkan konektor di chat, kirim arahan, lalu minta Claude menyimpannya dengan <code class="inline-code">save_directive</code>.</li>
+                            <li>Aktifkan konektor di chat, kirim arahan, lalu minta Claude menyimpan draf dengan <code class="inline-code">save_directive</code>. Buka tautannya untuk meninjau dan menerbitkan tugas.</li>
                         </ol>
                         <details class="border-t border-line pt-1">
                             <summary class="disclosure">Konfigurasi Claude Code</summary>
@@ -103,7 +103,7 @@
                         <p>Untuk Gemini web atau seluler, gunakan prompt impor dan tempel jawaban JSON ke Todo AI.</p>
                         <h3 class="font-semibold text-ink">Konfigurasi Gemini CLI</h3>
                         <x-copy-block id="gemini-command" label="Terminal" button="Salin perintah">{{ $geminiCmd }}</x-copy-block>
-                        <p>Jalankan dari folder kerja Gemini CLI, lalu minta Gemini menyimpan arahan dengan <code class="inline-code">save_directive</code>.</p>
+                        <p>Jalankan dari folder kerja Gemini CLI, lalu minta Gemini menyimpan draf dengan <code class="inline-code">save_directive</code>. Buka tautannya untuk meninjau dan menerbitkan tugas.</p>
                     </div>
                 </details>
             </div>

@@ -35,20 +35,21 @@
         <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <div class="flex min-w-0 items-center gap-1 max-sm:w-full">
                 @if ($canStepDays)
-                    <a class="btn btn-quiet btn-icon" href="{{ route('tasks.index', $layoutQuery + ['view' => 'date', 'date' => $chosenDay->subDay()->toDateString()]) }}" aria-label="Hari sebelumnya" title="Hari sebelumnya"><x-icon name="chevron-left" /></a>
+                    <a class="btn btn-quiet btn-icon" href="{{ route('tasks.index', $layoutQuery + ['view' => 'date', 'date' => $chosenDay->subDay()->toDateString()] + $filterQuery) }}" aria-label="Hari sebelumnya" title="Hari sebelumnya"><x-icon name="chevron-left" /></a>
                 @endif
                 <form method="GET" action="{{ route('tasks.index') }}" class="flex min-w-0 flex-1 items-center gap-1">
                     <input type="hidden" name="view" value="date">
-                    @foreach ($layoutQuery as $field => $value)
+                    @foreach ($layoutQuery + $filterQuery as $field => $value)
                         <input type="hidden" name="{{ $field }}" value="{{ $value }}">
                     @endforeach
                     <input class="input flex-1 sm:w-auto sm:flex-none" type="date" name="date" required value="{{ $chosenDay->toDateString() }}" aria-label="Pilih tanggal">
                     <button class="btn" type="submit">Lihat</button>
                 </form>
                 @if ($canStepDays)
-                    <a class="btn btn-quiet btn-icon" href="{{ route('tasks.index', $layoutQuery + ['view' => 'date', 'date' => $chosenDay->addDay()->toDateString()]) }}" aria-label="Hari berikutnya" title="Hari berikutnya"><x-icon name="chevron-right" /></a>
+                    <a class="btn btn-quiet btn-icon" href="{{ route('tasks.index', $layoutQuery + ['view' => 'date', 'date' => $chosenDay->addDay()->toDateString()] + $filterQuery) }}" aria-label="Hari berikutnya" title="Hari berikutnya"><x-icon name="chevron-right" /></a>
                 @endif
             </div>
+            <a class="btn btn-quiet" href="{{ route('tasks.archive') }}"><x-icon name="inbox" />Arsip</a>
             @can('tasks.create')
                 <a class="btn" href="{{ route('directives.create') }}"><x-icon name="sparkles" />Impor dari chat AI</a>
             @endcan

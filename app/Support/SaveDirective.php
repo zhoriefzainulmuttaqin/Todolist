@@ -2,45 +2,34 @@
 
 namespace App\Support;
 
+use App\Models\Directive;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Arr;
 
 class SaveDirective
 {
-    /** @return array{id: int, url: string, created_count: int} */
-    public function handle(User $user, array $input): array
+    public function handle(User $user, array $input, string $channel): Directive
     {
         $data = DirectivePayload::validate($input);
         $fingerprint = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
+        $tasks = array_map(fn (array $task): array => $task + ['selected' => true, 'task_id' => null], $data['tasks']);
 
-        return DB::transaction(function () use ($user, $data, $fingerprint): array {
-            $directive = $user->directives()->createOrFirst(
-                ['fingerprint' => $fingerprint],
-                [
-                    'title' => $data['title'],
-                    'project' => $data['project'],
-                    'summary' => $data['summary'],
-                    'questions' => $data['questions'],
-                ],
-            );
+        return $user->directives()->useWritePdo()->firstOrCreate(['fingerprint' => $fingerprint], [
+            ...Arr::only($data, DirectivePayload::DETAIL_FIELDS),
+            'intake_channel' => $channel,
+            'draft_version' => 1,
+            'draft_payload' => [...$data, 'tasks' => $tasks, 'base_tasks' => []],
+        ]);
+    }
 
-            $createdCount = 0;
-            if ($directive->wasRecentlyCreated) {
-                $tasks = array_map(fn (array $task): array => [
-                    ...$task,
-                    'user_id' => $user->id,
-                    'category' => $directive->project,
-                    'source' => 'ai',
-                ], $data['tasks']);
-
-                $createdCount = $directive->tasks()->createMany($tasks)->count();
-            }
-
-            return [
-                'id' => $directive->id,
-                'url' => route('directives.show', $directive),
-                'created_count' => $createdCount,
-            ];
-        }, attempts: 3);
+    /** @return array{id: int, url: string, created_count: int, status: 'draft'|'published'} */
+    public function result(Directive $directive): array
+    {
+        return [
+            'id' => $directive->id,
+            'url' => route($directive->isPublished() ? 'directives.show' : 'directives.review', $directive),
+            'created_count' => 0,
+            'status' => $directive->isPublished() ? 'published' : 'draft',
+        ];
     }
 }
