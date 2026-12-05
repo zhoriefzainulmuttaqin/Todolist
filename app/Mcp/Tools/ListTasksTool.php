@@ -29,9 +29,13 @@ class ListTasksTool extends Tool
             return $denied;
         }
 
-        $data = $request->validate(['status' => ['sometimes', Rule::in(self::FILTERS)]]);
+        $data = $request->validate([
+            'status' => ['sometimes', Rule::in(self::FILTERS)],
+            'project_id' => ['sometimes', 'integer:strict', Rule::exists('projects', 'id')->where('user_id', $user->id)],
+        ]);
         $status = $data['status'] ?? 'all';
-        $query = Task::active()->visibleTo($user);
+        $query = Task::active()->visibleTo($user)
+            ->when(isset($data['project_id']), fn ($query) => $query->where('project_id', $data['project_id']));
 
         match ($status) {
             'active' => $query->where('is_completed', false),
@@ -49,6 +53,7 @@ class ListTasksTool extends Tool
     {
         return [
             'status' => $schema->string()->enum(self::FILTERS)->description('Filter by status. Default: all.'),
+            'project_id' => $schema->integer()->description('Filter by an owned project ID.'),
         ];
     }
 }

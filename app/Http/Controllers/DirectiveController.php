@@ -17,12 +17,14 @@ class DirectiveController extends Controller
 {
     public function index(Request $request): View
     {
+        $user = $request->user();
+
         return view('directives.index', [
-            'directives' => $request->user()->directives()
+            'directives' => $user->directives()
                 ->select(['id', 'title', 'project', 'summary', 'published_at'])
                 ->withCount([
-                    'tasks' => fn ($query) => $query->active(),
-                    'tasks as completed_count' => fn ($query) => $query->active()->where('is_completed', true),
+                    'tasks' => fn ($query) => $query->inWorkload($user)->active(),
+                    'tasks as completed_count' => fn ($query) => $query->inWorkload($user)->active()->where('is_completed', true),
                 ])
                 ->latest('id')->paginate(20),
         ]);
@@ -35,7 +37,7 @@ class DirectiveController extends Controller
             return redirect()->route('directives.review', $directive);
         }
 
-        $directive->load(['tasks' => fn ($query) => $query->active()->with('assignedUser')->orderBy('id')]);
+        $directive->load(['tasks' => fn ($query) => $query->inWorkload($request->user())->active()->with('assignedUser')->orderBy('id')]);
 
         return view('directives.show', [
             'directive' => $directive,
@@ -43,14 +45,21 @@ class DirectiveController extends Controller
         ]);
     }
 
-    public function create(): View
+    public function create(Request $request): View
     {
-        return view('directives.import');
+        $projects = $request->user()->projects()->orderBy('name')->get();
+        $selectedProject = $request->query('project');
+        abort_if($selectedProject !== null && ! $projects->contains(fn ($project) => (string) $project->id === $selectedProject), 404);
+
+        return view('directives.import', compact('projects', 'selectedProject'));
     }
 
     public function store(Request $request, SaveDirective $save): RedirectResponse
     {
-        $data = $request->validate(['payload' => ['required', 'string', 'max:160000']]);
+        $data = $request->validate([
+            'payload' => ['required', 'string', 'max:160000'],
+            'project_id' => ['nullable', 'integer', 'min:1'],
+        ]);
         $text = trim($data['payload']);
         if (preg_match('/\A```(?:json)?\s*(.*?)\s*```\z/is', $text, $matches)) {
             $text = $matches[1];
@@ -66,6 +75,7 @@ class DirectiveController extends Controller
             throw ValidationException::withMessages(['payload' => 'Tempel satu objek JSON dari jawaban AI.']);
         }
 
+        $payload['project_id'] = $data['project_id'] ?? null;
         $directive = $save->handle($request->user(), $payload, 'web');
 
         return redirect()->to($save->result($directive)['url'])->with('status', match (true) {

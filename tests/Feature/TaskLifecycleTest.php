@@ -27,7 +27,6 @@ class TaskLifecycleTest extends TestCase
     public function test_task_writes_record_actor_channel_and_meaningful_changes(): void
     {
         $owner = User::factory()->create()->assignRole('user');
-        $pic = User::factory()->create(['name' => 'Rani'])->assignRole('user');
         $lifecycle = app(TaskLifecycle::class);
 
         $task = $lifecycle->create($owner, ['title' => 'Siapkan laporan', 'due_date' => '2026-12-05']);
@@ -46,23 +45,24 @@ class TaskLifecycleTest extends TestCase
         $updated = $lifecycle->update($owner, $task, [
             'title' => 'Kirim laporan',
             'status' => 'in_progress',
-            'assigned_user_id' => (string) $pic->id,
+            'assignee' => 'Rani',
         ]);
         $activity = $task->activities()->where('action', 'updated')->sole();
 
-        $this->assertTrue($updated->assignedUser->is($pic));
+        $this->assertSame('Rani', $updated->picName());
+        $this->assertNull($updated->assigned_user_id);
         $this->assertEquals([
             'title' => ['before' => 'Siapkan laporan', 'after' => 'Kirim laporan'],
             'status' => ['before' => 'todo', 'after' => 'in_progress'],
-            'assigned_user_id' => ['before' => null, 'after' => $pic->id, 'before_label' => null, 'after_label' => 'Rani'],
+            'assignee' => ['before' => null, 'after' => 'Rani'],
         ], $activity->changes);
 
-        $done = $lifecycle->changeStatus($pic, $updated, 'done', 'mcp');
-        $lifecycle->changeStatus($pic, $updated, 'done', 'mcp');
+        $done = $lifecycle->changeStatus($owner, $updated, 'done', 'mcp');
+        $lifecycle->changeStatus($owner, $updated, 'done', 'mcp');
         $statusChange = $task->activities()->where('action', 'status_changed')->sole();
 
         $this->assertTrue($done->is_completed);
-        $this->assertSame([$pic->id, 'mcp'], [$statusChange->actor_id, $statusChange->channel]);
+        $this->assertSame([$owner->id, 'mcp'], [$statusChange->actor_id, $statusChange->channel]);
         $this->assertEquals(['status' => ['before' => 'in_progress', 'after' => 'done']], $statusChange->changes);
         $this->assertDatabaseCount('task_activities', 3);
     }
@@ -117,7 +117,7 @@ class TaskLifecycleTest extends TestCase
         $this->assertDatabaseCount('task_activities', 2);
     }
 
-    public function test_assignment_visibility_and_access_follow_task_permissions(): void
+    public function test_legacy_pic_and_admin_permissions_do_not_grant_ownership(): void
     {
         $owner = User::factory()->create()->assignRole('user');
         $pic = User::factory()->create()->assignRole('user');
@@ -126,19 +126,19 @@ class TaskLifecycleTest extends TestCase
         $task = Task::factory()->for($owner)->for($pic, 'assignedUser')->create(['title' => 'Tugas PIC']);
         Task::factory()->for($owner)->create(['title' => 'Tugas pribadi']);
 
-        $this->assertSame([$task->id], Task::active()->visibleTo($pic)->pluck('id')->all());
-        $this->assertTrue($pic->can('view', $task));
-        $this->assertTrue($pic->can('updateStatus', $task));
+        $this->assertSame([], Task::active()->visibleTo($pic)->pluck('id')->all());
+        $this->assertFalse($pic->can('view', $task));
+        $this->assertFalse($pic->can('updateStatus', $task));
         $this->assertFalse($pic->can('update', $task));
         $this->assertFalse($pic->can('delete', $task));
         $this->assertFalse($pic->can('restore', $task));
         $this->assertFalse($unrelated->can('view', $task));
-        $this->assertTrue($admin->can('update', $task));
-        $this->assertTrue($admin->can('delete', $task));
+        $this->assertFalse($admin->can('update', $task));
+        $this->assertFalse($admin->can('delete', $task));
 
         $pic->syncRoles([]);
         $pic->givePermissionTo('tasks.view');
-        $this->assertTrue($pic->can('view', $task));
+        $this->assertFalse($pic->can('view', $task));
         $this->assertFalse($pic->can('updateStatus', $task));
 
         $archived = app(TaskLifecycle::class)->archive($owner, $task);
@@ -146,7 +146,7 @@ class TaskLifecycleTest extends TestCase
         $this->assertFalse($owner->can('update', $archived));
         $this->assertFalse($admin->can('updateStatus', $archived));
         $this->assertTrue($owner->can('restore', $archived));
-        $this->assertTrue($admin->can('restore', $archived));
+        $this->assertFalse($admin->can('restore', $archived));
     }
 
     public function test_an_old_assignment_cannot_authorize_a_status_change(): void
@@ -156,7 +156,7 @@ class TaskLifecycleTest extends TestCase
         $task = Task::factory()->for($owner)->for($pic, 'assignedUser')->create(['title' => 'Tugas PIC']);
         $lifecycle = app(TaskLifecycle::class);
 
-        $lifecycle->update($owner, $task, ['assigned_user_id' => null]);
+        $lifecycle->update($owner, $task, ['assignee' => 'Rani']);
 
         $this->expectException(AuthorizationException::class);
 

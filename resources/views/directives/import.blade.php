@@ -38,7 +38,7 @@ Berikan hanya satu objek JSON. Gunakan struktur ini sebagai contoh format, denga
     {
       "title": "Cocokkan mutasi bank",
       "stage": "Verifikasi",
-      "assignee": "Maya",
+      "assignee": "Maya, Putri",
       "due_date": "2026-12-02",
       "priority": "high",
       "description": "Lampirkan bukti dan catat transaksi yang belum cocok."
@@ -60,6 +60,17 @@ Arahan saya:
                         <p id="payload-help" class="mt-1 text-sm text-muted">Salin blok JSON dari jawaban AI, lalu tempel di kolom ini.</p>
                     </div>
                     @include('layouts.errors')
+                    @if ($projects->isNotEmpty())
+                        <label class="field">
+                            Proyek tujuan
+                            <select name="project_id" class="input">
+                                <option value="">Tanpa proyek</option>
+                                @foreach ($projects as $project)
+                                    <option value="{{ $project->id }}" @selected((string) old('project_id', $selectedProject) === (string) $project->id)>{{ $project->name }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                    @endif
                     <textarea id="payload" name="payload" rows="12" maxlength="160000" required spellcheck="false" aria-describedby="payload-help" aria-invalid="{{ $errors->any() ? 'true' : 'false' }}"
                               placeholder='{ "title": "…", "summary": "…", "tasks": […] }' class="input font-mono text-sm sm:text-xs">{{ old('payload') }}</textarea>
                     <div class="management-footer"><button type="submit" class="btn btn-primary">Buat draf<x-icon name="chevron-right" /></button></div>

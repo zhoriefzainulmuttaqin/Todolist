@@ -1,6 +1,8 @@
 import { initializeDatePicker } from './date-picker';
+import { initializeTaskDetail } from './task-detail';
 
 initializeDatePicker();
+initializeTaskDetail();
 
 const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
 const list = document.getElementById('app-list');
@@ -139,7 +141,7 @@ document.addEventListener('submit', async (event) => {
         new FormData(form).forEach((value, key) => {
             if (value !== '') url.searchParams.set(key, value);
         });
-        await navigateList(url.href, 'search');
+        await navigateList(url.href, form.querySelector(':focus')?.dataset.focusKey ?? 'search');
         return;
     }
 
@@ -191,6 +193,14 @@ document.addEventListener('submit', async (event) => {
         if (button) button.disabled = false;
         saving = false;
     }
+});
+
+document.addEventListener('change', (event) => {
+    const select = event.target;
+    if (!(select instanceof HTMLSelectElement) || !select.matches('[data-pic-filter]') || !select.form) return;
+
+    select.form.querySelector('input[name="pic"]')?.remove();
+    select.form.requestSubmit();
 });
 
 document.addEventListener('click', async (event) => {

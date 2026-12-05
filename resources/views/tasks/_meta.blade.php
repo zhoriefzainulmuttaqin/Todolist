@@ -24,8 +24,8 @@
         @if ($task->directive_id && $task->user_id === auth()->id())
             <a class="meta link" href="{{ route('directives.show', $task->directive_id) }}"><x-icon name="file" />Lihat arahan</a>
         @endif
-        @can('tasks.view-all')
-            @if ($task->user && $task->user_id !== auth()->id())<span class="meta"><x-icon name="users" />Pemilik {{ $task->user->name }}</span>@endif
-        @endcan
+        @if (($project ?? null) === null && $task->project)
+            <a class="meta link" href="{{ route('tasks.index', ['project' => $task->project_id]) }}"><x-icon name="folder" />{{ $task->project->name }}</a>
+        @endif
     @endif
 </div>

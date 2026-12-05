@@ -21,12 +21,10 @@
     </select>
 </label>
 <div class="field">
-    <label for="task-pic-name">Nama PIC (opsional)</label>
-    <input id="task-pic-name" type="text" name="assignee" maxlength="120" value="{{ old('assignee', $editingTask?->assignee) }}" class="input"
-           placeholder="{{ $editingTask?->assignedUser?->name ?? 'Nama penanggung jawab' }}" @if ($editingTask?->assignedUser) aria-describedby="task-legacy-pic" @endif>
-    @if ($editingTask?->assignedUser)
-        <span class="hint" id="task-legacy-pic">Jika kosong, PIC mengikuti nama {{ $editingTask->assignedUser->name }} dari penugasan sebelumnya.</span>
-    @endif
+    <label for="task-pic-name">PIC (opsional)</label>
+    <input id="task-pic-name" type="text" name="assignee" maxlength="120" value="{{ old('assignee', $editingTask?->assignee ?? $editingTask?->picName()) }}" class="input"
+           placeholder="Misalnya Iqbal, Asman" aria-describedby="task-pic-hint">
+    <span id="task-pic-hint" class="hint">Pisahkan nama dengan koma jika ada beberapa PIC.</span>
 </div>
 <label class="field">
     Kategori

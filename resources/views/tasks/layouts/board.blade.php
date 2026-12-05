@@ -38,11 +38,11 @@
                 @endif
                 <ul class="mb-2 grid gap-2 last:mb-0">
                     @foreach ($lane as $task)
-                        <li class="panel board-card">
+                        <li class="panel board-card" data-task-card>
                             <div class="flex items-start gap-1">
                                 @include('tasks._check', ['onDashboard' => true])
                                 <div class="min-w-0 flex-1 py-2 pr-1.5">
-                                    <p class="task-title text-sm {{ $task->is_completed ? 'task-title-done' : '' }}">{{ $task->title }}</p>
+                                    <x-task-detail-link :task="$task" :context="$displayQuery + $filterQuery + ['from' => 'tasks']" class="task-title text-sm" />
                                     @if ($task->description)<p class="mt-0.5 line-clamp-2 text-xs text-muted [overflow-wrap:anywhere]">{{ $task->description }}</p>@endif
                                     @include('tasks._meta', ['onDashboard' => true, 'inBoard' => true])
                                 </div>

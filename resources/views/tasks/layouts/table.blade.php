@@ -14,10 +14,10 @@
                 @php
                     $overdue = $task->due_date && ! $task->is_completed && $task->due_date->toDateString() < now('Asia/Jakarta')->toDateString();
                 @endphp
-                <tr class="align-top transition-colors hover:bg-soft/50">
+                <tr class="align-top transition-colors hover:bg-soft/50" data-task-card>
                     <td class="py-1.5 pl-2"><div class="table-status">@include('tasks._check', ['onDashboard' => true])<span class="task-status" data-status="{{ $task->status }}">{{ \App\Models\Task::STATUS_LABELS[$task->status] }}</span></div></td>
                     <td class="min-w-52 px-3 py-3.5 [overflow-wrap:anywhere]">
-                        <p class="font-medium {{ $task->is_completed ? 'task-title-done' : '' }}">{{ $task->title }}</p>
+                        <x-task-detail-link :task="$task" :context="$displayQuery + $filterQuery + ['from' => 'tasks']" class="font-medium" />
                         <p class="mt-1 text-xs text-muted">{{ \App\Models\Task::WORK_TYPE_LABELS[$task->work_type] }}</p>
                         @if ($task->description)<p class="mt-0.5 line-clamp-2 text-xs text-muted">{{ $task->description }}</p>@endif
                         @if ($task->directive_id && $task->user_id === auth()->id())

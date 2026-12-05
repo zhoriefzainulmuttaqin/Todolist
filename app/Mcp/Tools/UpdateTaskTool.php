@@ -4,7 +4,6 @@ namespace App\Mcp\Tools;
 
 use App\Mcp\Concerns\ResolvesMcpUser;
 use App\Models\Task;
-use App\Models\User;
 use App\Support\TaskLifecycle;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -17,7 +16,7 @@ use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
 
 #[Name('update_task')]
-#[Description('Update a task by id. The task owner or a manager can edit fields. The assigned user can change the workflow status.')]
+#[Description('Update a task by id. Only the task owner can edit it.')]
 class UpdateTaskTool extends Tool
 {
     use ResolvesMcpUser;
@@ -38,9 +37,11 @@ class UpdateTaskTool extends Tool
             'due_date' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'status' => ['sometimes', Rule::in(Task::STATUSES)],
             'is_completed' => ['sometimes', 'boolean'],
-            'assigned_user_id' => ['sometimes', 'nullable', 'required_unless:assigned_user_id,null', 'integer:strict', Rule::exists(User::class, 'id')->where('is_active', true)],
+            'assignee' => ['sometimes', 'nullable', 'string', 'max:120'],
+            'project_id' => ['sometimes', 'nullable', 'integer:strict', 'min:1', Rule::exists('projects', 'id')->where('user_id', $user->id)],
+            'assigned_user_id' => ['prohibited'],
         ], [
-            'assigned_user_id.required_unless' => 'Provide an integer user ID or null for the assignment.',
+            'assigned_user_id.prohibited' => 'Use assignee for the PIC text label.',
         ]);
 
         $id = $data['id'];
@@ -74,7 +75,8 @@ class UpdateTaskTool extends Tool
             'due_date' => $schema->string()->description('YYYY-MM-DD'),
             'status' => $schema->string()->enum(Task::STATUSES)->description('Workflow status. Takes precedence over is_completed if both are supplied.'),
             'is_completed' => $schema->boolean()->description('Set true to mark done or false to reopen a completed task.'),
-            'assigned_user_id' => $schema->integer()->nullable()->description('Known user ID for the person responsible. Send null to remove the assignment.'),
+            'assignee' => $schema->string()->nullable()->description('PIC names separated by commas. Send null to clear them.'),
+            'project_id' => $schema->integer()->nullable()->description('Owned project ID. Send null to move it outside projects.'),
         ];
     }
 }

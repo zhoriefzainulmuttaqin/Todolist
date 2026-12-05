@@ -10,11 +10,11 @@ trait ResolvesMcpUser
 {
     /**
      * HTTP clients are authenticated by the McpToken middleware.
-     * Local stdio clients run on the owner's machine and act as the first superadmin.
+     * Local stdio clients use an explicit personal token from MCP_TOKEN.
      */
     protected function mcpUser(): ?User
     {
-        return Auth::user() ?? User::role(User::SUPERADMIN_ROLE)->orderBy('id')->first();
+        return Auth::user() ?? (app()->runningInConsole() ? User::findByApiToken(config('services.mcp.token')) : null);
     }
 
     /** @return array{0: ?User, 1: ?Response} */
@@ -22,7 +22,7 @@ trait ResolvesMcpUser
     {
         $user = $this->mcpUser();
 
-        if (! $user || ! $user->can($permission)) {
+        if (! $user || ! $user->can('mcp.use') || ! $user->can($permission)) {
             return [null, Response::error("Forbidden: missing '{$permission}' permission.")];
         }
 

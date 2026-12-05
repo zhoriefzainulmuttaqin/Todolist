@@ -23,6 +23,7 @@
             $section = match (true) {
                 request()->routeIs('directives.*', 'connect') => 'Asisten AI',
                 request()->routeIs('admin.*') => 'Administrasi',
+                request()->routeIs('projects.*') || request()->filled('project') => 'Proyek',
                 request()->routeIs('reports.weekly') => 'Rangkuman mingguan',
                 default => 'Tugas',
             };
@@ -55,8 +56,9 @@
                             <p class="ws-nav-label">Pekerjaan</p>
                             @foreach (['all' => ['Semua tugas', 'list-checks'], 'today' => ['Hari ini', 'sun'], 'upcoming' => ['Mendatang', 'upcoming'], 'inbox' => ['Kotak masuk', 'inbox']] as $view => [$label, $icon])
                                 <a class="ws-nav-link" href="{{ route('tasks.index', ($view === 'all' ? [] : ['view' => $view]) + (isset($displayQuery['layout']) ? ['layout' => $displayQuery['layout']] : [])) }}"
-                                    @if(request()->routeIs('tasks.index') && ($agenda ?? 'all') === $view) aria-current="page" @endif><x-icon :name="$icon" />{{ $label }}</a>
+                                    @if(request()->routeIs('tasks.index') && ! request()->filled('project') && ($agenda ?? 'all') === $view) aria-current="page" @endif><x-icon :name="$icon" />{{ $label }}</a>
                             @endforeach
+                            <a class="ws-nav-link" href="{{ route('projects.index') }}" @if(request()->routeIs('projects.*') || request()->filled('project')) aria-current="page" @endif><x-icon name="folder" />Proyek</a>
                             <a class="ws-nav-link" href="{{ route('reports.weekly') }}" @if(request()->routeIs('reports.weekly')) aria-current="page" @endif><x-icon name="calendar" />Rangkuman mingguan</a>
                             <a class="ws-nav-link" href="{{ route('tasks.archive') }}" @if($isArchive) aria-current="page" @endif><x-icon name="inbox" />Arsip</a>
                         </div>
@@ -114,6 +116,7 @@
             </form>
         </dialog>
         <x-date-picker-dialog />
+        <x-task-detail-dialog />
     @else
         <main id="content" class="guest-workspace">
             @yield('content')

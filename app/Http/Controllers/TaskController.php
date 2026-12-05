@@ -2,17 +2,21 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskActivity;
 use App\Models\User;
 use App\Support\DailyTaskFocus;
 use App\Support\TaskLifecycle;
+use App\Support\TaskPicNames;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
@@ -25,9 +29,12 @@ class TaskController extends Controller
         $user = $request->user();
         $display = $this->displayOptions($request);
         $focusedIds = $focus->visibleIds($user, $display['today']->toDateString());
-        $scope = $this->agendaScope($user, $display);
+        $visible = $this->activeTasks($user, $display['project']);
+        $picLabels = $this->picLabels($visible);
+        $picScope = $this->filterByPic(clone $visible, $display, $picLabels);
+        $scope = $this->agendaScope(clone $picScope, $display);
         $filtered = $this->completionScope(clone $scope, $display['filter']);
-        $taskQuery = (clone $filtered)->with(['user', 'assignedUser'])
+        $taskQuery = (clone $filtered)->with(['assignedUser', 'project'])
             ->when(in_array($display['agenda'], ['today', 'upcoming'], true), fn (Builder $query) => $query->orderBy('due_date'))
             ->orderBy('is_completed')
             ->orderByRaw("case priority when 'high' then 0 when 'medium' then 1 else 2 end")
@@ -50,9 +57,8 @@ class TaskController extends Controller
                 default => '',
             });
 
-        $visible = Task::visibleTo($user)->active();
         $legacyPic = $display['pic'];
-        $data = $display + $this->personalPanels($user, $display, $focusedIds) + [
+        $data = $display + $this->personalPanels($picScope, $display, $focusedIds) + [
             'focusedTaskIds' => $focusedIds,
             'tasks' => $tasks,
             'groups' => $groups,
@@ -63,11 +69,10 @@ class TaskController extends Controller
                 ? (clone $filtered)->select('status')->selectRaw('count(*) as total')->groupBy('status')->pluck('total', 'status')
                 : collect(),
             'archiveCount' => $user->can('tasks.delete')
-                ? $this->archivableScope($filtered, $user, $display)->count()
+                ? $this->archivableScope($filtered, $display)->count()
                 : 0,
-            'picNames' => (clone $visible)->leftJoin('users as pic_accounts', 'pic_accounts.id', '=', 'tasks.assigned_user_id')
-                ->selectRaw("coalesce(nullif(tasks.assignee, ''), pic_accounts.name) as pic_name")
-                ->distinct()->orderBy('pic_name')->pluck('pic_name')->reject(fn ($name): bool => $name === null)->values(),
+            'picNames' => $picLabels->pluck('names')->collapse()
+                ->unique(TaskPicNames::key(...))->sortBy(TaskPicNames::key(...))->values(),
             'picOptions' => $legacyPic === null ? new Collection : User::query()->whereKey($legacyPic)
                 ->whereIn('id', $visible->select('assigned_user_id'))->get(['id', 'name']),
         ];
@@ -77,14 +82,14 @@ class TaskController extends Controller
             : view('tasks.index', $data);
     }
 
-    private function personalPanels(User $user, array $display, array $focusedIds): array
+    private function personalPanels(Builder $scope, array $display, array $focusedIds): array
     {
         if ($display['agenda'] !== 'today') {
             return ['focusTasks' => new Collection, 'followUpTasks' => new Collection, 'decisionTasks' => new Collection];
         }
 
-        $scope = Task::inWorkload($user)->active()->with(['user', 'assignedUser']);
-        $focusRows = Task::visibleTo($user)->active()->with(['user', 'assignedUser'])->whereKey($focusedIds)->get();
+        $scope->with(['assignedUser', 'project']);
+        $focusRows = (clone $scope)->whereKey($focusedIds)->get();
 
         return [
             'focusTasks' => $focusRows->sortBy(fn (Task $task): int => array_search($task->id, $focusedIds, true))->values(),
@@ -98,7 +103,7 @@ class TaskController extends Controller
 
     public function signature(Request $request, DailyTaskFocus $focus): JsonResponse
     {
-        $scope = Task::visibleTo($request->user())->active();
+        $scope = $this->activeTasks($request->user(), $this->selectedProject($request));
         $stats = (clone $scope)->toBase()->selectRaw(
             "count(*) as total, max(updated_at) as latest, max(id) as last_id, sum(case when source = 'ai' then 1 else 0 end) as ai"
         )->first();
@@ -119,12 +124,28 @@ class TaskController extends Controller
         return back()->with('status', 'Tugas ditambahkan.');
     }
 
+    public function show(Request $request, Task $task): Response
+    {
+        Gate::authorize('view', $task);
+        $task->load(['project', 'assignedUser']);
+
+        $fromArchive = $request->query('from') === 'archive';
+        $template = $request->header('X-Task-Detail') === '1' ? 'tasks._detail' : 'tasks.show';
+
+        return response()->view($template, [
+            'task' => $task,
+            'returnQuery' => $fromArchive ? ['from' => 'archive'] : $this->returnQuery($request),
+            'returnUrl' => $fromArchive ? route('tasks.archive') : $this->taskReturnUrl($request, $task),
+        ], headers: ['Cache-Control' => 'private, no-store']);
+    }
+
     public function edit(Request $request, Task $task): View
     {
         Gate::authorize('update', $task);
 
         return view('tasks.edit', [
             'task' => $task,
+            'projects' => $request->user()->projects()->orderBy('name')->get(),
             'returnQuery' => $this->returnQuery($request),
             'returnUrl' => $this->taskReturnUrl($request, $task),
         ]);
@@ -133,7 +154,7 @@ class TaskController extends Controller
     public function update(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse
     {
         Gate::authorize('update', $task);
-        $lifecycle->update($request->user(), $task, $this->validated($request, $task));
+        $lifecycle->update($request->user(), $task, $this->validated($request));
 
         return redirect($this->taskReturnUrl($request, $task))->with('status', 'Tugas diperbarui.');
     }
@@ -182,8 +203,10 @@ class TaskController extends Controller
         $user = $request->user();
         abort_unless($user->can('tasks.delete'), 403);
         $display = $this->displayOptions($request);
-        $filtered = $this->completionScope($this->agendaScope($user, $display), $display['filter']);
-        $scope = $this->archivableScope($filtered, $user, $display);
+        $visible = $this->activeTasks($user, $display['project']);
+        $scope = $this->agendaScope($this->filterByPic($visible, $display), $display);
+        $filtered = $this->completionScope($scope, $display['filter']);
+        $scope = $this->archivableScope($filtered, $display);
 
         $count = DB::transaction(function () use ($scope, $lifecycle, $user): int {
             $count = 0;
@@ -202,11 +225,10 @@ class TaskController extends Controller
     public function archive(Request $request): View
     {
         $user = $request->user();
-        $scope = Task::query()->whereNotNull('archived_at');
-        $this->ownedOrManaged($scope, $user);
+        $scope = Task::inWorkload($user)->whereNotNull('archived_at');
 
         return view('tasks.archive', [
-            'tasks' => $scope->with(['user', 'assignedUser'])->latest('archived_at')->latest('id')->paginate(30),
+            'tasks' => $scope->with('assignedUser')->latest('archived_at')->latest('id')->paginate(30),
         ]);
     }
 
@@ -250,6 +272,7 @@ class TaskController extends Controller
         $filterQuery = $this->filterQuery($request);
 
         return [
+            'project' => $this->selectedProject($request),
             'agenda' => $agenda,
             'agendaDate' => $agendaDate,
             'agendaQuery' => $agendaQuery,
@@ -266,10 +289,9 @@ class TaskController extends Controller
         ];
     }
 
-    private function agendaScope(User $user, array $display): Builder
+    private function agendaScope(Builder $scope, array $display): Builder
     {
         $agendaDate = $display['agendaDate'];
-        $scope = Task::visibleTo($user)->active();
         match ($display['agenda']) {
             'today' => $scope->where(fn (Builder $query) => $query
                 ->whereDate('due_date', $agendaDate)
@@ -287,14 +309,6 @@ class TaskController extends Controller
                     ->whereDate('due_date', '<', $month->addMonth()->toDateString())));
         }
 
-        if ($display['picName'] !== null) {
-            $picName = $display['picName'];
-            $scope->where(fn (Builder $query) => $query->where('assignee', $picName)
-                ->orWhere(fn (Builder $account) => $account->where(fn (Builder $manual) => $manual->whereNull('assignee')->orWhere('assignee', ''))
-                    ->whereHas('assignedUser', fn (Builder $pic) => $pic->where('name', $picName))));
-        } elseif ($display['pic'] !== null) {
-            $scope->where('assigned_user_id', $display['pic']);
-        }
         if ($display['search'] !== '') {
             $term = '%'.$display['search'].'%';
             $scope->where(fn (Builder $query) => $query
@@ -309,6 +323,41 @@ class TaskController extends Controller
         return $scope;
     }
 
+    /** @return SupportCollection<int, array{assignee: ?string, account: ?string, names: list<string>}> */
+    private function picLabels(Builder $scope): SupportCollection
+    {
+        return (clone $scope)->leftJoin('users as pic_accounts', 'pic_accounts.id', '=', 'tasks.assigned_user_id')
+            ->selectRaw("nullif(tasks.assignee, '') as assignee")
+            ->selectRaw("case when nullif(tasks.assignee, '') is null then pic_accounts.name end as account_name")
+            ->distinct()->toBase()->get()
+            ->map(fn (object $label): array => [
+                'assignee' => $label->assignee,
+                'account' => $label->account_name,
+                'names' => $label->assignee !== null
+                    ? TaskPicNames::split($label->assignee)
+                    : ($label->account_name === null ? [] : [$label->account_name]),
+            ]);
+    }
+
+    private function filterByPic(Builder $scope, array $display, ?SupportCollection $labels = null): Builder
+    {
+        if ($display['picName'] === null) {
+            return $scope->when($display['pic'] !== null, fn (Builder $query) => $query->where('assigned_user_id', $display['pic']));
+        }
+
+        $key = TaskPicNames::key($display['picName']);
+        $matches = ($labels ?? $this->picLabels($scope))->filter(
+            fn (array $label): bool => in_array($key, array_map(TaskPicNames::key(...), $label['names']), true),
+        );
+        $assignees = $matches->pluck('assignee')->reject(fn (?string $value): bool => $value === null)->unique()->values();
+        $accounts = $matches->pluck('account')->reject(fn (?string $value): bool => $value === null)->unique()->values();
+
+        return $scope->where(fn (Builder $query) => $query->whereIn('assignee', $assignees)
+            ->orWhere(fn (Builder $legacy) => $legacy
+                ->where(fn (Builder $manual) => $manual->whereNull('assignee')->orWhere('assignee', ''))
+                ->whereHas('assignedUser', fn (Builder $pic) => $pic->whereIn('name', $accounts))));
+    }
+
     private function completionScope(Builder $scope, string $filter): Builder
     {
         return match ($filter) {
@@ -318,16 +367,29 @@ class TaskController extends Controller
         };
     }
 
-    private function archivableScope(Builder $filtered, User $user, array $display): Builder
+    private function archivableScope(Builder $filtered, array $display): Builder
     {
-        $scope = (clone $filtered)->where('is_completed', true)->when($display['month'], fn (Builder $query) => $query->whereNotNull('due_date'));
-
-        return $this->ownedOrManaged($scope, $user);
+        return (clone $filtered)->where('is_completed', true)
+            ->when($display['month'], fn (Builder $query) => $query->whereNotNull('due_date'));
     }
 
-    private function ownedOrManaged(Builder $scope, User $user): Builder
+    private function activeTasks(User $user, ?Project $project): Builder
     {
-        return $scope->when(! $user->can('tasks.view-all'), fn (Builder $query) => $query->where('user_id', $user->id));
+        return Task::inWorkload($user)->active()
+            ->when($project, fn (Builder $query) => $query->where('project_id', $project->id));
+    }
+
+    private function selectedProject(Request $request): ?Project
+    {
+        $value = $request->query('project');
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        $id = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        abort_if($id === false, 404);
+
+        return $request->user()->projects()->findOrFail($id);
     }
 
     private function taskReturnUrl(Request $request, Task $task): string
@@ -386,6 +448,7 @@ class TaskController extends Controller
         $search = $request->query('q');
         $pic = filter_var($request->query('pic'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $name = $request->query('pic_name');
+        $project = filter_var($request->query('project'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $picName = is_string($name) && mb_strlen(trim($name)) <= 255 ? trim($name) : '';
 
         return array_filter([
@@ -393,14 +456,12 @@ class TaskController extends Controller
             'q' => is_string($search) ? trim($search) : null,
             'pic' => $pic === false || $picName !== '' ? null : $pic,
             'pic_name' => $picName,
+            'project' => $project === false ? null : $project,
         ], fn ($value) => $value !== null && $value !== '');
     }
 
-    private function validated(Request $request, ?Task $task = null): array
+    private function validated(Request $request): array
     {
-        $pic = Rule::exists('users', 'id')->where(fn ($query) => $query->where(fn ($active) => $active
-            ->where('is_active', true)
-            ->when($task?->assigned_user_id, fn ($current) => $current->orWhere('id', $task->assigned_user_id))));
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
@@ -412,13 +473,16 @@ class TaskController extends Controller
             'follow_up_date' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'follow_up_note' => ['sometimes', 'nullable', 'string', 'max:1000'],
             'assignee' => ['nullable', 'string', 'max:120'],
-            'assigned_user_id' => ['sometimes', 'nullable', 'integer', $pic],
+            'assigned_user_id' => ['prohibited'],
+            'project_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
         ]);
         if (isset($data['status_change'])) {
             $data['status'] = $data['status_change'];
         }
         unset($data['status_change']);
-        $data['priority'] ??= 'medium';
+        if (! isset($data['priority'])) {
+            unset($data['priority']);
+        }
 
         return $data;
     }

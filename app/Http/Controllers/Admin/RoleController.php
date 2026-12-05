@@ -20,7 +20,7 @@ class RoleController extends Controller
     {
         return view('admin.roles.index', [
             'roles' => Role::with('permissions')->withCount('users')->orderBy('id')->get(),
-            'permissions' => Permission::orderBy('name')->get(),
+            'permissions' => Permission::query()->where('name', '!=', 'tasks.view-all')->orderBy('name')->get(),
             'labels' => RolesAndPermissionsSeeder::PERMISSIONS,
         ]);
     }
@@ -42,7 +42,7 @@ class RoleController extends Controller
 
         $data = $request->validate([
             'permissions' => ['array'],
-            'permissions.*' => [Rule::exists('permissions', 'name')],
+            'permissions.*' => [Rule::exists('permissions', 'name')->whereNot('name', 'tasks.view-all')],
         ]);
 
         $role->syncPermissions($data['permissions'] ?? []);

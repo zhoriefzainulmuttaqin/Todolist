@@ -7,6 +7,7 @@ use App\Mcp\Tools\CreateTasksTool;
 use App\Mcp\Tools\DeleteTaskTool;
 use App\Mcp\Tools\ListTasksTool;
 use App\Mcp\Tools\UpdateTaskTool;
+use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
 use Database\Seeders\RolesAndPermissionsSeeder;
@@ -56,40 +57,27 @@ class McpTest extends TestCase
         $this->assertFalse($theirs->fresh()->is_completed);
     }
 
-    public function test_agent_can_update_only_the_status_of_an_assigned_task(): void
+    public function test_legacy_pic_cannot_use_mcp_to_read_or_change_another_users_task(): void
     {
         $pic = User::factory()->create()->assignRole('user');
         $task = Task::factory()->for($this->user)->for($pic, 'assignedUser')->create([
-            'title' => 'Rencana yang didelegasikan',
+            'title' => 'Rencana pribadi pemilik',
             'status' => 'waiting',
         ]);
-        Task::factory()->for($pic)->create(['title' => 'Rencana pribadi', 'status' => 'todo']);
 
         TodoServer::actingAs($pic)->tool(ListTasksTool::class, ['status' => 'waiting'])
-            ->assertOk()->assertSee('Rencana yang didelegasikan')->assertDontSee('Rencana pribadi');
-
-        TodoServer::actingAs($pic)->tool(UpdateTaskTool::class, ['id' => $task->id, 'title' => 'Judul lain', 'status' => 'done'])
-            ->assertHasErrors();
+            ->assertOk()->assertDontSee($task->title);
+        TodoServer::actingAs($pic)->tool(UpdateTaskTool::class, ['id' => $task->id, 'status' => 'done'])->assertHasErrors();
         TodoServer::actingAs($pic)->tool(DeleteTaskTool::class, ['id' => $task->id])->assertHasErrors();
+        $this->assertSame('waiting', $task->fresh()->status);
+        $this->assertDatabaseCount('task_activities', 0);
 
-        TodoServer::actingAs($pic)->tool(UpdateTaskTool::class, ['id' => $task->id, 'status' => 'in_progress'])
+        TodoServer::actingAs($this->user)->tool(UpdateTaskTool::class, ['id' => $task->id, 'status' => 'in_progress'])
             ->assertOk()->assertSee('"status": "in_progress"');
-        TodoServer::actingAs($pic)->tool(UpdateTaskTool::class, ['id' => $task->id, 'is_completed' => false])
+        TodoServer::actingAs($this->user)->tool(UpdateTaskTool::class, ['id' => $task->id, 'is_completed' => false])
             ->assertOk()->assertSee('"status": "in_progress"');
-
-        $this->assertDatabaseHas('tasks', [
-            'id' => $task->id,
-            'title' => 'Rencana yang didelegasikan',
-            'status' => 'in_progress',
-            'is_completed' => false,
-            'archived_at' => null,
-        ]);
-        $this->assertDatabaseCount('task_activities', 1);
         $this->assertDatabaseHas('task_activities', [
-            'task_id' => $task->id,
-            'actor_id' => $pic->id,
-            'channel' => 'mcp',
-            'action' => 'status_changed',
+            'task_id' => $task->id, 'actor_id' => $this->user->id, 'channel' => 'mcp', 'action' => 'status_changed',
         ]);
     }
 
@@ -131,30 +119,45 @@ class McpTest extends TestCase
         $this->assertDatabaseCount('task_activities', 0);
     }
 
-    public function test_agent_only_assigns_known_active_users_and_can_remove_the_assignment(): void
+    public function test_agent_uses_a_pic_label_and_can_filter_its_own_projects(): void
     {
-        $pic = User::factory()->create();
-        $inactive = User::factory()->create(['is_active' => false]);
+        $project = Project::factory()->for($this->user)->create();
+        $otherProject = Project::factory()->create();
 
         TodoServer::actingAs($this->user)->tool(CreateTasksTool::class, ['tasks' => [
-            ['title' => 'Tugas baru', 'assigned_user_id' => $pic->id, 'status' => 'waiting'],
+            ['title' => 'Persiapan rilis', 'assignee' => 'Rani', 'status' => 'waiting', 'project_id' => $project->id],
+            ['title' => 'Tugas umum'],
         ]])->assertOk()->assertSee('"status": "waiting"');
 
-        $task = $this->user->tasks()->sole();
-        $this->assertSame($pic->id, $task->assigned_user_id);
-        $this->assertSame('waiting', $task->status);
+        $task = $this->user->tasks()->where('title', 'Persiapan rilis')->sole();
+        $this->assertSame('Rani', $task->picName());
+        $this->assertNull($task->assigned_user_id);
+        $this->assertSame($project->id, $task->project_id);
 
-        TodoServer::actingAs($this->user)->tool(UpdateTaskTool::class, ['id' => $task->id, 'assigned_user_id' => $inactive->id])
+        TodoServer::actingAs($this->user)->tool(ListTasksTool::class, ['project_id' => $project->id])
+            ->assertOk()->assertSee('Persiapan rilis')->assertDontSee('Tugas umum');
+        TodoServer::actingAs($this->user)->tool(UpdateTaskTool::class, ['id' => $task->id, 'project_id' => $otherProject->id])
             ->assertHasErrors();
-        TodoServer::actingAs($this->user)->tool(UpdateTaskTool::class, ['id' => $task->id, 'assigned_user_id' => true])
-            ->assertHasErrors(['The assigned user id field must be an integer.']);
-        TodoServer::actingAs($this->user)->tool(UpdateTaskTool::class, ['id' => $task->id, 'assigned_user_id' => ''])
-            ->assertHasErrors(['Provide an integer user ID or null for the assignment.']);
-        $this->assertSame($pic->id, $task->fresh()->assigned_user_id);
-
-        TodoServer::actingAs($this->user)->tool(UpdateTaskTool::class, ['id' => $task->id, 'assigned_user_id' => null])
+        TodoServer::actingAs($this->user)->tool(UpdateTaskTool::class, ['id' => $task->id, 'assigned_user_id' => $this->user->id])
+            ->assertHasErrors();
+        TodoServer::actingAs($this->user)->tool(UpdateTaskTool::class, ['id' => $task->id, 'assignee' => null])
             ->assertOk();
-        $this->assertNull($task->fresh()->assigned_user_id);
+        $this->assertNull($task->fresh()->picName());
+        $this->assertSame($project->id, $task->fresh()->project_id);
+    }
+
+    public function test_stdio_needs_an_explicit_personal_token(): void
+    {
+        $admin = User::factory()->create()->assignRole('superadmin');
+        Task::factory()->for($admin)->create(['title' => 'Catatan admin']);
+        Task::factory()->for($this->user)->create(['title' => 'Tugas akun yang terhubung']);
+
+        config(['services.mcp.token' => null]);
+        TodoServer::tool(ListTasksTool::class)->assertHasErrors();
+
+        config(['services.mcp.token' => $this->user->issueApiToken()]);
+        TodoServer::tool(ListTasksTool::class)->assertOk()
+            ->assertSee('Tugas akun yang terhubung')->assertDontSee('Catatan admin');
     }
 
     public function test_agent_respects_role_permissions(): void

@@ -15,7 +15,6 @@ class RolesAndPermissionsSeeder extends Seeder
         'tasks.create' => 'Membuat tugas',
         'tasks.update' => 'Mengubah / menyelesaikan tugas',
         'tasks.delete' => 'Menghapus tugas',
-        'tasks.view-all' => 'Melihat & mengelola tugas semua pengguna',
         'mcp.use' => 'Memakai konektor AI (MCP)',
         'users.manage' => 'Mengelola pengguna',
         'roles.manage' => 'Mengelola peran & hak akses',

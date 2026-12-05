@@ -41,6 +41,7 @@ class DirectiveTaskWriter
                 $kind = 'add';
                 $values = Arr::only($item, DirectivePayload::REVIEW_TASK_FIELDS) + [
                     'directive_id' => $directive->id,
+                    'project_id' => $directive->project_id,
                     'category' => $draft['project'],
                     'source' => 'ai',
                 ];

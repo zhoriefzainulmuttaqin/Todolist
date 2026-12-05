@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
 use Closure;
@@ -15,7 +16,7 @@ class TaskLifecycle
 {
     private const EDITABLE_FIELDS = [
         'title', 'description', 'priority', 'category', 'due_date', 'stage',
-        'assignee', 'status', 'assigned_user_id', 'is_completed',
+        'assignee', 'status', 'project_id', 'is_completed',
         'work_type', 'follow_up_date', 'follow_up_note',
     ];
 
@@ -23,8 +24,8 @@ class TaskLifecycle
     {
         return DB::transaction(function () use ($actor, $attributes, $channel): Task {
             $task = new Task;
-            $this->fill($task, Arr::only($attributes, [...self::EDITABLE_FIELDS, 'directive_id', 'source']));
             $task->user()->associate($actor);
+            $this->fill($task, Arr::only($attributes, [...self::EDITABLE_FIELDS, 'directive_id', 'source']));
 
             if (! $task->save()) {
                 throw new RuntimeException('Task could not be created.');
@@ -112,6 +113,17 @@ class TaskLifecycle
             unset($attributes['is_completed']);
         }
 
+        if (isset($attributes['project_id']) && ! Project::query()
+            ->where('user_id', $task->user_id)->whereKey($attributes['project_id'])->exists()) {
+            throw ValidationException::withMessages(['project_id' => 'Pilih proyek milik Anda.']);
+        }
+
+        if (array_key_exists('assignee', $attributes)) {
+            $names = TaskPicNames::split($attributes['assignee']);
+            $attributes['assignee'] = $names === [] ? null : implode(',', $names);
+            $task->assigned_user_id = null;
+        }
+
         $task->fill($attributes);
     }
 
@@ -123,6 +135,7 @@ class TaskLifecycle
             'description' => $task->description,
             'priority' => $task->priority,
             'category' => $task->category,
+            'project_id' => $task->project_id,
             'due_date' => $task->due_date?->toDateString(),
             'work_type' => $task->work_type,
             'follow_up_date' => $task->follow_up_date?->toDateString(),
@@ -156,6 +169,16 @@ class TaskLifecycle
             $changes['assigned_user_id'] += [
                 'before_label' => $names[$assignment['before']] ?? null,
                 'after_label' => $names[$assignment['after']] ?? null,
+            ];
+        }
+
+        if (isset($changes['project_id'])) {
+            $project = $changes['project_id'];
+            $names = Project::query()->where('user_id', $task->user_id)
+                ->whereKey(array_filter([$project['before'], $project['after']]))->pluck('name', 'id');
+            $changes['project_id'] += [
+                'before_label' => $names[$project['before']] ?? null,
+                'after_label' => $names[$project['after']] ?? null,
             ];
         }
 

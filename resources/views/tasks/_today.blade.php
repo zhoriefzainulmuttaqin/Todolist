@@ -7,7 +7,7 @@
         @if ($focusTasks->isNotEmpty())
             <ul class="agenda-items">
                 @foreach ($focusTasks as $task)
-                    <li>
+                    <li data-task-card>
                         @include('tasks._check', ['onDashboard' => true, 'checkFocusKey' => 'focus-task-'.$task->id])
                         <div class="agenda-item-copy">
                             @include('tasks._agenda_link')
@@ -32,7 +32,7 @@
         @if ($followUpTasks->isNotEmpty())
             <ul class="agenda-items">
                 @foreach ($followUpTasks as $task)
-                    <li>
+                    <li data-task-card>
                         @include('tasks._check', ['onDashboard' => true, 'checkFocusKey' => 'follow-up-heading'])
                         <div class="agenda-item-copy">
                             @include('tasks._agenda_link')
@@ -55,7 +55,7 @@
         @if ($decisionTasks->isNotEmpty())
             <ul class="agenda-items">
                 @foreach ($decisionTasks as $task)
-                    <li>
+                    <li data-task-card>
                         @include('tasks._check', ['onDashboard' => true, 'checkFocusKey' => 'decision-heading'])
                         <div class="agenda-item-copy">
                             @include('tasks._agenda_link')

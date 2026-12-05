@@ -45,8 +45,8 @@
                 <ul class="rows">
                     @foreach ($completed as $activity)
                         @php $task = $activity->task; @endphp
-                        <li class="report-item">
-                            <span class="report-task-title">{{ $task->title }}</span>
+                        <li class="report-item" data-task-card>
+                            <x-task-detail-link :task="$task" class="report-task-title" />
                             <div class="report-item-meta">
                                 <span><x-icon name="check" />Selesai <time datetime="{{ $activity->created_at->toIso8601String() }}">{{ $displayDate($activity->created_at->timezone('Asia/Jakarta')) }}</time></span>
                                 @if (($pic = $task->picName()) !== null)<span><x-icon name="user" />PIC {{ $pic }}</span>@endif
@@ -77,12 +77,8 @@
                     @else
                         <ul class="rows">
                             @foreach ($tasks as $task)
-                                <li class="report-item">
-                                    @can('update', $task)
-                                        <a href="{{ route('tasks.edit', $task) }}" class="report-task-title link">{{ $task->title }}</a>
-                                    @else
-                                        <span class="report-task-title">{{ $task->title }}</span>
-                                    @endcan
+                                <li class="report-item" data-task-card>
+                                    <x-task-detail-link :task="$task" class="report-task-title" />
                                     <div class="report-item-meta">
                                         @if (($pic = $task->picName()) !== null)<span><x-icon name="user" />PIC {{ $pic }}</span>@endif
                                         @if ($task->due_date)<span><x-icon name="calendar" />Tenggat <time datetime="{{ $task->due_date->toDateString() }}">{{ $displayDate($task->due_date) }}</time></span>@endif

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -62,7 +63,7 @@ class PersonalTaskAgendaTest extends TestCase
         $this->put(route('tasks.update', $task), ['title' => $task->title, 'assignee' => 'Toko Mitra'])->assertRedirect();
 
         $this->assertSame('Toko Mitra', $task->fresh()->picName());
-        $this->assertSame($pic->id, $task->fresh()->assigned_user_id);
+        $this->assertNull($task->fresh()->assigned_user_id);
     }
 
     public function test_an_explicit_status_choice_schedules_follow_up_without_a_second_submission(): void
@@ -105,18 +106,95 @@ class PersonalTaskAgendaTest extends TestCase
         $this->assertEqualsCanonicalizing([$fallback->id, $reassigned->id], $legacy->viewData('tasks')->getCollection()->modelKeys());
     }
 
-    public function test_personal_panels_use_jakarta_and_exclude_unrelated_admin_visible_tasks(): void
+    public function test_existing_tasks_can_be_filtered_by_each_pic_name(): void
+    {
+        $project = Project::factory()->for($this->user)->create();
+        $tasks = Task::factory()->for($this->user)->for($project)->count(4)->sequence(
+            ['title' => 'Persiapan', 'assignee' => 'Iqbal dan Asman'],
+            ['title' => 'Verifikasi', 'assignee' => 'Naufal, Bima, dan IQBAL'],
+            ['title' => 'Koordinasi', 'assignee' => 'Iqbal dan tim terkait'],
+            ['title' => 'Uji tambahan', 'assignee' => 'Iqbaludin'],
+        )->create();
+        Task::factory()->for($this->user)->create(['title' => 'Di luar proyek', 'assignee' => 'Putri']);
+
+        $url = ['project' => $project->id, 'layout' => 'board'];
+        $response = $this->get(route('tasks.index', $url + ['pic_name' => 'iqbal']))->assertOk();
+
+        $this->assertEqualsCanonicalizing(
+            ['asman', 'bima', 'iqbal', 'iqbaludin', 'naufal'],
+            $response->viewData('picNames')->map(fn (string $name): string => mb_strtolower($name))->all(),
+        );
+        $this->assertEqualsCanonicalizing($tasks->take(3)->modelKeys(), $response->viewData('tasks')->getCollection()->modelKeys());
+
+        $byAsman = $this->get(route('tasks.index', $url + ['pic_name' => 'Asman']))->assertOk();
+        $this->assertSame([$tasks[0]->id], $byAsman->viewData('tasks')->getCollection()->modelKeys());
+        $this->assertSame('Iqbal dan Asman', $tasks[0]->fresh()->assignee);
+    }
+
+    public function test_creating_and_editing_tasks_normalizes_each_pic_name(): void
+    {
+        $this->post(route('tasks.store'), [
+            'title' => 'Siapkan demo',
+            'assignee' => 'Iqbal dan Asman, dan IQBAL',
+        ])->assertSessionHasNoErrors();
+
+        $task = Task::sole();
+        $this->assertSame('Iqbal, Asman', $task->picName());
+
+        $this->put(route('tasks.update', $task), [
+            'title' => $task->title,
+            'assignee' => 'Putri & Maya; Putri',
+        ])->assertSessionHasNoErrors();
+
+        $this->assertSame('Putri, Maya', $task->fresh()->picName());
+        $this->assertEqualsCanonicalizing(
+            ['Putri', 'Maya'],
+            $this->get(route('tasks.index'))->assertOk()->viewData('picNames')->all(),
+        );
+    }
+
+    public function test_todays_follow_up_and_bulk_archive_respect_the_selected_pic_name(): void
+    {
+        $followUp = Task::factory()->for($this->user)->create([
+            'title' => 'Tunggu hasil',
+            'status' => 'waiting',
+            'follow_up_date' => '2026-12-04',
+            'assignee' => 'Iqbal dan Asman',
+        ]);
+        Task::factory()->for($this->user)->create([
+            'title' => 'Tunggu vendor lain',
+            'status' => 'waiting',
+            'follow_up_date' => '2026-12-04',
+            'assignee' => 'Maya',
+        ]);
+        $completed = Task::factory()->for($this->user)->create([
+            'title' => 'Sudah ditinjau', 'status' => 'done', 'assignee' => 'Asman, Iqbal',
+        ]);
+        $unmatched = Task::factory()->for($this->user)->create([
+            'title' => 'Selesai di tugas lain', 'status' => 'done', 'assignee' => 'Iqbaludin',
+        ]);
+
+        $today = $this->get(route('tasks.index', ['view' => 'today', 'pic_name' => 'Iqbal']))->assertOk();
+        $this->assertSame([$followUp->id], $today->viewData('followUpTasks')->modelKeys());
+
+        $this->delete(route('tasks.clear', ['pic_name' => 'Iqbal']))->assertRedirect();
+        $this->assertNotNull($completed->fresh()->archived_at);
+        $this->assertNull($unmatched->fresh()->archived_at);
+    }
+
+    public function test_personal_panels_use_jakarta_and_only_show_the_admins_own_tasks(): void
     {
         $this->user->assignRole('superadmin');
         $own = Task::factory()->for($this->user)->create(['title' => 'Tunggu', 'status' => 'waiting', 'follow_up_date' => '2026-12-04']);
-        $assigned = Task::factory()->create(['title' => 'Putuskan', 'assigned_user_id' => $this->user->id, 'work_type' => 'decision']);
+        Task::factory()->create(['title' => 'Putuskan', 'assigned_user_id' => $this->user->id, 'work_type' => 'decision']);
+        $decision = Task::factory()->for($this->user)->create(['title' => 'Keputusan pribadi', 'work_type' => 'decision']);
         Task::factory()->for($this->user)->create(['title' => 'Selesai', 'work_type' => 'decision', 'status' => 'done']);
         Task::factory()->for($this->user)->create(['title' => 'Besok', 'status' => 'waiting', 'follow_up_date' => '2026-12-05']);
         Task::factory()->create(['title' => 'Tim lain', 'work_type' => 'decision', 'status' => 'waiting', 'follow_up_date' => '2026-12-03']);
 
         $today = $this->get('/tasks?view=today')->assertOk();
         $this->assertSame([$own->id], $today->viewData('followUpTasks')->modelKeys());
-        $this->assertSame([$assigned->id], $today->viewData('decisionTasks')->modelKeys());
+        $this->assertSame([$decision->id], $today->viewData('decisionTasks')->modelKeys());
         $all = $this->get('/tasks')->assertOk();
         $this->assertTrue($all->viewData('followUpTasks')->isEmpty());
         $this->assertTrue($all->viewData('decisionTasks')->isEmpty());
@@ -148,20 +226,20 @@ class PersonalTaskAgendaTest extends TestCase
         $this->get('/tasks')->assertViewHas('focusedTaskIds', []);
     }
 
-    public function test_losing_visibility_or_archiving_releases_slots_without_reviving_a_fourth_focus(): void
+    public function test_archiving_releases_focus_slots_without_reviving_a_fourth_focus(): void
     {
         $other = User::factory()->create()->assignRole('user');
         $assigned = Task::factory()->for($other)->create(['title' => 'Penugasan', 'assigned_user_id' => $this->user->id]);
         $own = Task::factory()->for($this->user)->count(4)->sequence(
             ['title' => 'A'], ['title' => 'B'], ['title' => 'C'], ['title' => 'D']
         )->create();
-        foreach ([$assigned, $own[0], $own[1]] as $task) {
+        $this->patch("/tasks/{$assigned->id}/focus", ['focused' => true])->assertForbidden();
+        foreach ($own->take(3) as $task) {
             $this->patch("/tasks/{$task->id}/focus", ['focused' => true])->assertSessionHasNoErrors();
         }
         $this->delete(route('tasks.destroy', $own[0]))->assertRedirect();
         $this->actingAs($other)->get('/tasks')->assertViewHas('focusedTaskIds', []);
-        $this->put(route('tasks.update', $assigned), ['title' => $assigned->title, 'assigned_user_id' => null])->assertRedirect();
-        $this->actingAs($this->user)->patch("/tasks/{$assigned->id}/focus", ['focused' => true])->assertForbidden();
+        $this->actingAs($this->user);
         $this->patch("/tasks/{$own[0]->id}/focus", ['focused' => true])->assertNotFound();
         $this->patchJson("/tasks/{$own[1]->id}/focus", [])->assertUnprocessable()->assertJsonValidationErrors('focused');
         $this->patch("/tasks/{$own[2]->id}/focus", ['focused' => true])->assertSessionHasNoErrors();

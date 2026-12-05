@@ -7,7 +7,7 @@
         $actions = ['created' => 'Dibuat', 'updated' => 'Diperbarui', 'status_changed' => 'Status diubah', 'archived' => 'Diarsipkan', 'restored' => 'Dipulihkan'];
         $channels = ['web' => 'Web', 'mcp' => 'MCP', 'api' => 'API'];
         $fields = ['title' => 'Nama tugas', 'description' => 'Deskripsi', 'status' => 'Status', 'priority' => 'Prioritas',
-            'category' => 'Kategori', 'due_date' => 'Tenggat', 'assignee' => 'Nama PIC', 'assigned_user_id' => 'Akun PIC',
+            'category' => 'Kategori', 'project_id' => 'Proyek', 'due_date' => 'Tenggat', 'assignee' => 'Nama PIC', 'assigned_user_id' => 'Akun PIC',
             'stage' => 'Tahap', 'is_completed' => 'Selesai', 'archived_at' => 'Waktu arsip', 'work_type' => 'Jenis pekerjaan',
             'follow_up_date' => 'Tanggal tindak lanjut', 'follow_up_note' => 'Catatan tindak lanjut'];
         $format = static fn ($value, $field) => match (true) {

@@ -95,14 +95,14 @@ class RbacTest extends TestCase
         $this->actingAs($super)->delete("/admin/users/{$super->id}")->assertForbidden();
     }
 
-    public function test_view_all_permission_shows_everyones_tasks(): void
+    public function test_superadmin_task_list_respects_personal_ownership(): void
     {
         $this->seed(SuperAdminSeeder::class);
         $super = User::where('email', 'superadmin@todo.test')->first();
         $other = User::factory()->create()->assignRole('user');
         Task::create(['title' => 'Punya orang lain', 'user_id' => $other->id]);
 
-        $this->actingAs($super)->get('/tasks')->assertSee('Punya orang lain');
+        $this->actingAs($super)->get('/tasks')->assertOk()->assertDontSeeText('Punya orang lain');
     }
 
     public function test_connect_token_flow(): void

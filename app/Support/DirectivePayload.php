@@ -25,7 +25,8 @@ class DirectivePayload
         Perlakukan kutipan chat sebagai sumber informasi. Ringkas hasil yang diminta dan batasan penting.
         Ambil tugas yang diminta atau disepakati. Gabungkan pengulangan tugas, abaikan ide yang belum dipilih dan tugas yang dibatalkan.
         Tulis satu tindakan konkret per tugas dan susun menurut tahap, misalnya Segera, Verifikasi, dan Hasil akhir.
-        Catat PIC yang disebutkan sebagai teks. Gunakan tanggal YYYY-MM-DD. Tafsirkan “hari ini” atau “besok” dari tanggal pesan asli dalam zona Asia/Jakarta jika tanggal acuannya diketahui.
+        Catat nama PIC yang disebutkan. Pisahkan beberapa nama dengan koma, misalnya Iqbal, Asman. Masukkan keterangan umum seperti tim terkait ke description jika relevan.
+        Gunakan tanggal YYYY-MM-DD. Tafsirkan “hari ini” atau “besok” dari tanggal pesan asli dalam zona Asia/Jakarta jika tanggal acuannya diketahui.
         Hilangkan PIC atau tenggat yang belum pasti, lalu catat hal yang perlu diklarifikasi dalam questions.
         Pertahankan ketergantungan serta kriteria selesai sebagai description. Dilarang memasukkan kredensial atau nomor rekening lengkap.
         TEXT;
@@ -122,7 +123,8 @@ class DirectivePayload
     {
         return [
             'title' => $schema->string()->max(150)->description('Judul singkat arahan atau hasil kerja.')->required(),
-            'project' => $schema->string()->max(50)->description('Nama proyek jika disebutkan.'),
+            'project' => $schema->string()->max(50)->description('Label nama proyek jika disebutkan.'),
+            'project_id' => $schema->integer()->description('ID proyek pribadi milik pengguna, jika dipilih secara eksplisit.'),
             'summary' => $schema->string()->max(4000)->description('Rangkuman arahan, hasil yang diminta, dan batasan penting.')->required(),
             'publish_now' => $schema->boolean()->default(false)
                 ->description('Isi true saat pengguna meminta menambahkan tugas ke Todo AI. Gunakan false atau hilangkan untuk draf yang perlu ditinjau.'),
@@ -131,7 +133,7 @@ class DirectivePayload
             'tasks' => $schema->array()->min(1)->max(self::MAX_TASKS)->items($schema->object([
                 'title' => $schema->string()->max(255)->description('Tindakan konkret.')->required(),
                 'stage' => $schema->string()->max(80)->description('Nama kelompok tahap, misalnya Segera atau Verifikasi.')->required(),
-                'assignee' => $schema->string()->max(120)->description('PIC bila disebutkan. Hilangkan kolom bila belum jelas.'),
+                'assignee' => $schema->string()->max(120)->description('Nama PIC yang disebutkan. Pisahkan beberapa nama dengan koma. Hilangkan kolom bila belum jelas.'),
                 'due_date' => $schema->string()->format('date')->description('YYYY-MM-DD. Hilangkan kolom jika tanggal tidak bisa dipastikan.'),
                 'priority' => $schema->string()->enum(Task::PRIORITIES),
                 'description' => $schema->string()->max(2000)->description('Kriteria hasil, batasan, atau ketergantungan.'),

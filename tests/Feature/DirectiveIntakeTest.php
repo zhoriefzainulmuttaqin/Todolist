@@ -163,6 +163,24 @@ class DirectiveIntakeTest extends TestCase
             ->assertSeeInOrder(['Cocokkan mutasi', 'Susun laporan Seller']);
     }
 
+    public function test_publishing_chat_tasks_normalizes_combined_pic_names(): void
+    {
+        $user = User::factory()->create()->assignRole('user');
+        $payload = $this->directive() + ['publish_now' => true];
+        $payload['tasks'] = [[
+            'title' => 'Tinjau hasil',
+            'stage' => 'Verifikasi',
+            'assignee' => 'Maya dan Putri, dan tim terkait',
+        ]];
+
+        $this->withToken($user->issueApiToken())->postJson('/api/ai/directives', $payload)
+            ->assertCreated()->assertJsonPath('created_count', 1);
+
+        $task = $user->tasks()->sole();
+        $this->assertSame('Maya, Putri', $task->picName());
+        $this->assertNull($task->assigned_user_id);
+    }
+
     public function test_mcp_can_publish_an_unchanged_draft_from_the_same_chat(): void
     {
         $user = User::factory()->create()->assignRole('user');
@@ -315,7 +333,7 @@ class DirectiveIntakeTest extends TestCase
 
         $this->assertDatabaseHas('tasks', [
             'id' => $retained->id, 'directive_id' => $directive->id, 'title' => 'Cocokkan mutasi bank',
-            'assigned_user_id' => $assignee->id, 'status' => 'done', 'is_completed' => true, 'archived_at' => null,
+            'assignee' => $draft['tasks'][0]['assignee'], 'assigned_user_id' => null, 'status' => 'done', 'is_completed' => true, 'archived_at' => null,
         ]);
         $this->assertModelExists($previousActivity);
         $this->assertNotNull($removed->refresh()->archived_at);

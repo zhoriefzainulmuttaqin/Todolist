@@ -17,10 +17,10 @@
         @else
             <ul class="panel rows archive-rows">
                 @foreach ($tasks as $task)
-                    <li class="archive-row">
+                    <li class="archive-row" data-task-card>
                         <span class="archive-mark" aria-hidden="true"><x-icon name="inbox" /></span>
                         <div class="min-w-0 flex-1">
-                            <p class="task-title break-words">{{ $task->title }}</p>
+                            <x-task-detail-link :task="$task" :context="['from' => 'archive']" class="task-title" />
                             @include('tasks._meta', ['onDashboard' => true])
                             <p class="mt-1 text-xs text-muted">
                                 Diarsipkan {{ $task->archived_at->timezone('Asia/Jakarta')->locale('id')->translatedFormat('j F Y, H:i') }} WIB

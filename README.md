@@ -28,7 +28,9 @@ Pada database pengembangan baru, `php artisan db:seed --class=SuperAdminSeeder -
 ## Penggunaan
 
 - Masukkan arahan lewat formulir impor, API, atau MCP. Buka draf, tinjau pilihan tugas, lalu terbitkan dari web.
-- Gunakan Board untuk memindahkan status. Pemilik atau admin dapat menghubungkan PIC ke akun pengguna. PIC dapat mengubah status tugas yang ditugaskan kepadanya.
+- Buat proyek pribadi melalui menu **Proyek**. Tugas baru dan hasil impor dari halaman proyek masuk ke proyek itu. Pindahkan tugas lama lewat formulir edit.
+- Gunakan Board untuk memindahkan status tugas sendiri. PIC adalah penanda teks.
+- Untuk MCP lokal lewat stdio, isi `MCP_TOKEN` dengan token akun yang dibuat di menu **Hubungkan AI**.
 - Buka Arsip untuk memulihkan tugas ke status terakhir. Aksi penghapusan tugas dari web dan MCP mengarsipkan tugas. Riwayat memperlihatkan perubahan serta pelakunya.
 
 ## Rilis Hostinger

@@ -4,7 +4,6 @@ namespace App\Mcp\Tools;
 
 use App\Mcp\Concerns\ResolvesMcpUser;
 use App\Models\Task;
-use App\Models\User;
 use App\Support\TaskLifecycle;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Collection;
@@ -37,9 +36,11 @@ class CreateTasksTool extends Tool
             'tasks.*.category' => ['nullable', 'string', 'max:50'],
             'tasks.*.due_date' => ['nullable', 'date_format:Y-m-d'],
             'tasks.*.status' => ['sometimes', Rule::in(Task::STATUSES)],
-            'tasks.*.assigned_user_id' => ['nullable', 'required_unless:tasks.*.assigned_user_id,null', 'integer:strict', Rule::exists(User::class, 'id')->where('is_active', true)],
+            'tasks.*.assignee' => ['nullable', 'string', 'max:120'],
+            'tasks.*.project_id' => ['nullable', 'integer:strict', 'min:1', Rule::exists('projects', 'id')->where('user_id', $user->id)],
+            'tasks.*.assigned_user_id' => ['prohibited'],
         ], [
-            'tasks.*.assigned_user_id.required_unless' => 'Provide an integer user ID or null for the assignment.',
+            'tasks.*.assigned_user_id.prohibited' => 'Use assignee for the PIC text label.',
         ]);
 
         $created = DB::transaction(
@@ -68,7 +69,8 @@ class CreateTasksTool extends Tool
                     'category' => $schema->string()->description('Short label, e.g. Work, Home, Study.'),
                     'due_date' => $schema->string()->description('Due date in YYYY-MM-DD.'),
                     'status' => $schema->string()->enum(Task::STATUSES)->description('Workflow status. Defaults to todo.'),
-                    'assigned_user_id' => $schema->integer()->nullable()->description('Optional known user ID for the person responsible.'),
+                    'assignee' => $schema->string()->nullable()->description('Optional PIC names separated by commas.'),
+                    'project_id' => $schema->integer()->nullable()->description('ID of an owned project.'),
                 ]))
                 ->description('Tasks to create (max 50).')
                 ->required(),

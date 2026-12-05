@@ -1,8 +1,8 @@
-<li class="task-row workspace-row">
+<li class="task-row workspace-row" data-task-card>
     @include('tasks._check')
 
     <div class="task-row-body">
-        <p class="task-title {{ $task->is_completed ? 'task-title-done' : '' }}">{{ $task->title }}</p>
+        <x-task-detail-link :task="$task" :context="$onDashboard ? $displayQuery + $filterQuery + ['from' => 'tasks'] : []" class="task-title" />
         @if ($task->description)
             <p class="mt-0.5 line-clamp-3 text-sm whitespace-pre-line text-muted [overflow-wrap:anywhere]">{{ $task->description }}</p>
         @endif

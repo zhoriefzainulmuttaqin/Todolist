@@ -57,13 +57,9 @@
                                                     default => 'planned',
                                                 };
                                             @endphp
-                                            <li class="calendar-event-row">
-                                                @can('update', $task)
-                                                    <a class="calendar-event" data-state="{{ $eventState }}" title="{{ $task->title }}"
-                                                       href="{{ route('tasks.edit', ['task' => $task, ...$displayQuery, ...$filterQuery, 'from' => 'tasks']) }}">{{ $task->title }}</a>
-                                                @else
-                                                    <span class="calendar-event" data-state="{{ $eventState }}" title="{{ $task->title }}">{{ $task->title }}</span>
-                                                @endcan
+                                            <li class="calendar-event-row" data-task-card>
+                                                <x-task-detail-link :task="$task" :context="$displayQuery + $filterQuery + ['from' => 'tasks']"
+                                                    class="calendar-event" :data-state="$eventState" :title="$task->title" />
                                                 @include('tasks._focus', ['focusContext' => 'calendar'])
                                             </li>
                                         @endforeach

@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['user_id', 'fingerprint', 'title', 'project', 'summary', 'questions', 'published_at', 'intake_channel', 'draft_version', 'draft_payload'])]
+#[Fillable(['user_id', 'project_id', 'fingerprint', 'title', 'project', 'summary', 'questions', 'published_at', 'intake_channel', 'draft_version', 'draft_payload'])]
 class Directive extends Model
 {
     /** @use HasFactory<DirectiveFactory> */

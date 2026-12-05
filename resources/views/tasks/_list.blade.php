@@ -1,5 +1,6 @@
 @php
     $clearSearchUrl = route('tasks.index', $displayQuery + array_diff_key($filterQuery, ['q' => true]));
+    $picKey = $picName === null ? null : \App\Support\TaskPicNames::key($picName);
 @endphp
 
 @if ($agenda === 'today')
@@ -31,6 +32,7 @@
         @endforeach
     </nav>
     <form method="GET" action="{{ route('tasks.index') }}" data-search role="search" class="task-search">
+        @if ($project)<input type="hidden" name="project" value="{{ $project->id }}">@endif
         @foreach ($displayQuery as $field => $value)
             <input type="hidden" name="{{ $field }}" value="{{ $value }}">
         @endforeach
@@ -40,13 +42,10 @@
             @if ($pic !== null && $picName === null)
                 <input type="hidden" name="pic" value="{{ $pic }}">
             @endif
-            <select id="task-pic-filter" name="pic_name" class="input">
+            <select id="task-pic-filter" name="pic_name" class="input" data-pic-filter data-focus-key="pic-filter">
                 <option value="">{{ $pic !== null && $picName === null ? ($picOptions->firstWhere('id', $pic)?->name ?? 'PIC terpilih') : 'Semua PIC' }}</option>
-                @if ($picName !== null && ! $picNames->containsStrict($picName))
-                    <option value="{{ $picName }}" selected>{{ $picName }}</option>
-                @endif
                 @foreach ($picNames as $name)
-                    <option value="{{ $name }}" @selected($picName === $name)>{{ $name }}</option>
+                    <option value="{{ $name }}" @selected($picKey === \App\Support\TaskPicNames::key($name))>{{ $name }}</option>
                 @endforeach
             </select>
         @endif

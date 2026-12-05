@@ -9,7 +9,7 @@ class TaskPolicy
 {
     public function view(User $user, Task $task): bool
     {
-        return $user->can('tasks.view') && ($this->owns($user, $task) || $this->isActiveAssignment($user, $task));
+        return $user->can('tasks.view') && $this->owns($user, $task);
     }
 
     public function update(User $user, Task $task): bool
@@ -19,8 +19,7 @@ class TaskPolicy
 
     public function updateStatus(User $user, Task $task): bool
     {
-        return $task->archived_at === null && $user->can('tasks.update')
-            && ($this->owns($user, $task) || $this->isActiveAssignment($user, $task));
+        return $this->update($user, $task);
     }
 
     public function delete(User $user, Task $task): bool
@@ -35,11 +34,6 @@ class TaskPolicy
 
     private function owns(User $user, Task $task): bool
     {
-        return $task->user_id === $user->id || $user->can('tasks.view-all');
-    }
-
-    private function isActiveAssignment(User $user, Task $task): bool
-    {
-        return $task->archived_at === null && $task->assigned_user_id === $user->id;
+        return $task->user_id === $user->id;
     }
 }

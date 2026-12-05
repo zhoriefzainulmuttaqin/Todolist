@@ -19,6 +19,15 @@
                     Nama tugas
                     <input type="text" name="title" value="{{ old('title', $task->title) }}" maxlength="255" required class="input">
                 </label>
+                <label class="field">
+                    Proyek
+                    <select name="project_id" class="input">
+                        <option value="">Tanpa proyek</option>
+                        @foreach ($projects as $project)
+                            <option value="{{ $project->id }}" @selected((string) old('project_id', $task->project_id) === (string) $project->id)>{{ $project->name }}</option>
+                        @endforeach
+                    </select>
+                </label>
                 @include('tasks._fields', ['editingTask' => $task])
             </div>
             <div class="task-edit-footer">

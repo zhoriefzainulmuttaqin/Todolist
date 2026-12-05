@@ -141,6 +141,13 @@
 .agenda-detail, .agenda-note { margin-top: .2rem; color: var(--muted); font-size: .77rem; line-height: 1.45; overflow-wrap: anywhere; }
 .agenda-note { white-space: pre-line; }
 
+.task-detail-link { border-radius: .25rem; }
+.task-detail-link:hover { color: var(--accent); text-decoration: underline; }
+[data-task-card] { cursor: pointer; }
+.task-detail-dialog { width: min(35rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); padding: 0; overscroll-behavior: contain; }
+.task-detail-close { position: absolute; inset: .75rem .75rem auto auto; }
+.task-detail-dialog #task-detail-title { padding-inline-end: 2.75rem; }
+
 .task-edit-footer { justify-content: flex-end; padding: .8rem 1.15rem; border-top: 1px solid var(--line); border-radius: 0 0 .8rem .8rem; background: var(--soft); }
 .archive-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: start; gap: .75rem; padding: 1rem; }
 .archive-mark { background: var(--soft); color: var(--muted); }

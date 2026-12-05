@@ -3,10 +3,12 @@
 namespace App\Support;
 
 use App\Models\Directive;
+use App\Models\Project;
 use App\Models\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class SaveDirective
 {
@@ -14,14 +16,14 @@ class SaveDirective
 
     public function handle(User $user, array $input, string $channel): Directive
     {
-        return $this->saveDraft($user, DirectivePayload::validate($input), $channel);
+        return $this->saveDraft($user, $this->validated($user, $input), $channel);
     }
 
     /** @return array{directive: Directive, created_count: int} */
     public function handleFromAssistant(User $user, array $input, string $channel): array
     {
         $options = Validator::make($input, ['publish_now' => ['sometimes', 'boolean:strict']])->validate();
-        $data = DirectivePayload::validate($input);
+        $data = $this->validated($user, $input);
 
         if (! ($options['publish_now'] ?? false)) {
             return ['directive' => $this->saveDraft($user, $data, $channel), 'created_count' => 0];
@@ -39,6 +41,20 @@ class SaveDirective
         }, attempts: 3);
     }
 
+    private function validated(User $user, array $input): array
+    {
+        $data = DirectivePayload::validate($input);
+        $destination = Validator::make($input, [
+            'project_id' => ['nullable', 'integer', Rule::exists(Project::class, 'id')->where('user_id', $user->id)],
+        ])->validate();
+
+        if (isset($destination['project_id'])) {
+            $data['project_id'] = (int) $destination['project_id'];
+        }
+
+        return $data;
+    }
+
     private function saveDraft(User $user, array $data, string $channel, bool $lock = false): Directive
     {
         $fingerprint = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
@@ -50,6 +66,7 @@ class SaveDirective
 
         return $drafts->firstOrCreate(['fingerprint' => $fingerprint], [
             ...Arr::only($data, DirectivePayload::DETAIL_FIELDS),
+            'project_id' => $data['project_id'] ?? null,
             'intake_channel' => $channel,
             'draft_version' => 1,
             'draft_payload' => [...$data, 'tasks' => $tasks, 'base_tasks' => []],

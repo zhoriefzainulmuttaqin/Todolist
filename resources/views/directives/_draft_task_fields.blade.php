@@ -19,7 +19,7 @@
     </label>
     <label class="field">
         Nama PIC
-        <input name="{{ $name }}[assignee]" maxlength="120" class="input" value="{{ $field('assignee') }}">
+        <input name="{{ $name }}[assignee]" maxlength="120" class="input" value="{{ $field('assignee') }}" placeholder="Misalnya Iqbal, Asman">
     </label>
     <label class="field sm:col-span-2">
         Tahap

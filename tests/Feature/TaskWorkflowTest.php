@@ -80,7 +80,7 @@ class TaskWorkflowTest extends TestCase
         $this->get($returnTo)->assertSeeInOrder(['Menunggu', 'Rilis web']);
     }
 
-    public function test_assigned_account_can_advance_status_and_is_filterable(): void
+    public function test_pic_is_filterable_by_label_and_only_the_owner_can_advance_status(): void
     {
         $pic = User::factory()->create(['name' => 'PIC QA'])->assignRole('user');
         $outsider = User::factory()->create()->assignRole('user');
@@ -89,31 +89,33 @@ class TaskWorkflowTest extends TestCase
 
         $this->actingAs($this->owner)->put(route('tasks.update', $task), [
             'title' => $task->title,
-            'assigned_user_id' => $pic->id,
+            'assignee' => $pic->name,
         ])->assertRedirect();
-        $this->assertSame($pic->id, $task->fresh()->assigned_user_id);
-        $this->get(route('tasks.index', ['layout' => 'board', 'pic' => $pic->id]))
+        $this->assertSame($pic->name, $task->fresh()->assignee);
+        $this->assertNull($task->fresh()->assigned_user_id);
+        $this->get(route('tasks.index', ['layout' => 'board', 'pic_name' => $pic->name]))
             ->assertOk()->assertSeeText('Pemeriksaan rilis')->assertDontSeeText('Tugas pemilik lain');
 
         $this->actingAs($pic)->get(route('tasks.index', ['layout' => 'board']))
-            ->assertOk()->assertSeeText('Pemeriksaan rilis')->assertSeeText('PIC QA');
-        $this->patch(route('tasks.status', $task), ['status' => 'in_progress'])->assertRedirect();
-        $this->assertSame('in_progress', $task->fresh()->status);
+            ->assertOk()->assertDontSeeText('Pemeriksaan rilis');
+        $this->patch(route('tasks.status', $task), ['status' => 'in_progress'])->assertForbidden();
         $this->get(route('tasks.edit', $task))->assertForbidden();
         $this->delete(route('tasks.destroy', $task))->assertForbidden();
+        $this->actingAs($this->owner)->patch(route('tasks.status', $task), ['status' => 'in_progress'])->assertRedirect();
+        $this->assertSame('in_progress', $task->fresh()->status);
         $this->assertDatabaseHas('task_activities', [
-            'task_id' => $task->id, 'actor_id' => $pic->id, 'action' => 'status_changed', 'channel' => 'web',
+            'task_id' => $task->id, 'actor_id' => $this->owner->id, 'action' => 'status_changed', 'channel' => 'web',
         ]);
         $this->actingAs($outsider)->get(route('tasks.history', $task))->assertForbidden();
     }
 
-    public function test_saving_task_details_cannot_revert_a_recent_pic_status_change(): void
+    public function test_saving_task_details_cannot_revert_a_recent_status_change(): void
     {
-        $pic = User::factory()->create()->assignRole('user');
-        $task = Task::factory()->for($this->owner)->create(['title' => 'Tugas QA', 'assigned_user_id' => $pic->id]);
+        $task = Task::factory()->for($this->owner)->create(['title' => 'Tugas QA']);
 
         $this->actingAs($this->owner)->get(route('tasks.edit', $task))->assertOk();
-        $this->actingAs($pic)->patch(route('tasks.status', $task), ['status' => 'done'])->assertRedirect();
+
+        $this->patch(route('tasks.status', $task), ['status' => 'done'])->assertRedirect();
         $this->actingAs($this->owner)->put(route('tasks.update', $task), ['title' => 'Nama QA baru', 'status' => 'todo'])
             ->assertRedirect();
 
