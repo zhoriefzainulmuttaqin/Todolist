@@ -6,6 +6,7 @@ use App\Models\Task;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -27,6 +28,12 @@ class TaskTest extends TestCase
         $this->get('/tasks')->assertRedirect('/login');
     }
 
+    public function test_home_opens_today_without_changing_the_all_tasks_view(): void
+    {
+        $this->actingAs($this->user)->get('/')->assertRedirect('/tasks?view=today');
+        $this->get('/tasks')->assertOk()->assertViewHas('agenda', 'all');
+    }
+
     public function test_tasks_page_loads(): void
     {
         $this->actingAs($this->user)->get('/tasks')->assertOk();
@@ -42,6 +49,23 @@ class TaskTest extends TestCase
     public function test_title_is_required(): void
     {
         $this->actingAs($this->user)->post('/tasks', ['title' => ''])->assertSessionHasErrors('title');
+    }
+
+    public function test_workspace_mutations_finish_without_a_redirect_for_ajax_clients(): void
+    {
+        $this->actingAs($this->user)->postJson(route('tasks.store'), ['title' => 'Kirim laporan'])->assertNoContent();
+        $task = $this->user->tasks()->sole();
+
+        $this->patchJson(route('tasks.focus', $task), ['focused' => true])->assertNoContent();
+        $this->get(route('tasks.index', ['view' => 'today']))->assertViewHas('focusedTaskIds', [$task->id]);
+
+        $this->patchJson(route('tasks.status', $task), ['status' => 'done'])->assertNoContent();
+        $this->assertTrue($task->fresh()->is_completed);
+        $this->patchJson(route('tasks.toggle', $task), ['status' => 'todo'])->assertNoContent();
+        $this->assertFalse($task->fresh()->is_completed);
+
+        $this->deleteJson(route('tasks.destroy', $task))->assertNoContent();
+        $this->assertNotNull($task->fresh()->archived_at);
     }
 
     public function test_task_can_be_toggled_updated_and_archived(): void
@@ -79,17 +103,36 @@ class TaskTest extends TestCase
         $this->taskForAgenda('Sudah selesai hari ini', '2026-12-01', true);
         $this->taskForAgenda('Kerjakan besok', '2026-12-02');
         $this->taskForAgenda('Belum dijadwalkan', null);
-        Task::factory()->for(User::factory())->create(['due_date' => '2026-12-01', 'title' => 'Agenda pengguna lain']);
+        Task::factory()->for(User::factory())->create(['due_date' => '2026-11-30', 'title' => 'Agenda pengguna lain']);
 
         $this->actingAs($this->user)->get('/tasks?view=today')
             ->assertOk()
+            ->assertSeeInOrder(['Fokus hari ini', 'Terlambat', 'Tambah tugas baru'])
+            ->assertDontSee('id="today-follow-up"', false)
             ->assertSeeInOrder(['Terlambat', 'Selesaikan yang terlambat', 'Kerjakan hari ini', 'Sudah selesai hari ini'])
             ->assertDontSee('Sudah selesai kemarin')
             ->assertDontSee('Kerjakan besok')
             ->assertDontSee('Belum dijadwalkan')
             ->assertDontSee('Agenda pengguna lain')
             ->assertViewHas('counts', ['all' => 3, 'active' => 2, 'completed' => 1])
+            ->assertViewHas('overdueCount', 1)
             ->assertSee('name="due_date" value="2026-12-01"', false);
+    }
+
+    public function test_today_partial_refresh_keeps_the_oldest_overdue_tasks_visible(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-01 10:00:00', 'Asia/Jakarta'));
+        $first = $this->taskForAgenda('Kirim hasil pertama', '2026-11-24');
+        $second = $this->taskForAgenda('Periksa rilis', '2026-11-25');
+        $third = $this->taskForAgenda('Lengkapi rekap', '2026-11-28');
+        $this->taskForAgenda('Jadwalkan rapat', '2026-11-30');
+
+        $response = $this->actingAs($this->user)->get('/tasks?view=today', ['X-Partial' => '1']);
+
+        $response->assertOk()->assertViewHas('overdueCount', 4)
+            ->assertSeeInOrder(['Terlambat', 'Kirim hasil pertama', 'Periksa rilis', 'Lengkapi rekap'])
+            ->assertDontSee('data-quick-add', false);
+        $this->assertSame([$first->id, $second->id, $third->id], $response->viewData('overdueTasks')->modelKeys());
     }
 
     public function test_upcoming_groups_tasks_by_date_before_priority_and_exact_date_keeps_search(): void
@@ -145,13 +188,17 @@ class TaskTest extends TestCase
         $this->taskForAgenda('Rapat selesai', '2026-12-01', true);
         $this->taskForAgenda('Rapat besok', '2026-12-02');
 
-        $this->actingAs($this->user)->get('/tasks?view=today&layout=board&filter=active&q=Rapat')
+        $board = $this->actingAs($this->user)->get('/tasks?view=today&layout=board&filter=active&q=Rapat')
             ->assertOk()
-            ->assertSee('aria-label="Board tugas"', false)
+            ->assertSee('aria-label="Papan tugas"', false)
             ->assertSeeInOrder(['Terlambat', 'Rapat yang terlambat', 'Tenggat hari ini', 'Rapat hari ini'])
             ->assertDontSee('Rapat selesai')
             ->assertDontSee('Rapat besok')
             ->assertSee('name="layout" value="board"', false);
+        $document = HTMLDocument::createFromString($board->getContent(), LIBXML_NOERROR);
+        $move = $document->querySelector('[data-focus-key="move-task-'.$due->id.'"]');
+        $this->assertSame('Pindah', trim($move->textContent));
+        $this->assertSame('Pindah tugas Rapat hari ini', $move->getAttribute('aria-label'));
 
         $this->get('/tasks?view=today&layout=table&filter=active', ['X-Partial' => '1'])
             ->assertOk()->assertSee('<table', false)->assertSee('Rapat hari ini')->assertDontSee('Rapat selesai');
@@ -169,7 +216,7 @@ class TaskTest extends TestCase
         $this->taskForAgenda('Aktif di kalender', '2026-12-06');
         Task::factory()->for(User::factory())->create(['due_date' => '2026-12-05', 'title' => 'Jadwal rahasia', 'is_completed' => true]);
 
-        $this->actingAs($this->user)->get('/tasks?layout=calendar&month=2026-12&filter=completed')
+        $calendar = $this->actingAs($this->user)->get('/tasks?layout=calendar&month=2026-12&filter=completed')
             ->assertOk()
             ->assertSee('Desember 2026')
             ->assertSee('Sudah selesai di kalender')
@@ -179,6 +226,12 @@ class TaskTest extends TestCase
             ->assertDontSee('Aktif di kalender')
             ->assertDontSee('Jadwal rahasia')
             ->assertSee('month=2027-01');
+        $document = HTMLDocument::createFromString($calendar->getContent(), LIBXML_NOERROR);
+        $day = $document->querySelector('time[datetime="2026-12-05"]')->parentElement;
+        $this->assertSame('5', trim($day->textContent));
+        $this->assertSame('5', $day->getAttribute('aria-label') ?? trim($day->textContent));
+        $this->assertSame('Sabtu, 5 Desember 2026, 1 tugas', trim($document->getElementById($day->getAttribute('aria-describedby'))->textContent));
+        $this->assertSame(route('tasks.index', ['view' => 'date', 'date' => '2026-12-05', 'filter' => 'completed']), $day->getAttribute('href'));
 
         $this->get('/tasks?layout=calendar&month=2027-01&filter=completed')
             ->assertOk()->assertSee('Terjadwal Januari')->assertDontSee('Target akhir bulan');

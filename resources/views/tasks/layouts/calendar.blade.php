@@ -38,14 +38,16 @@
                         @endphp
                         <td class="calendar-day" @if (! $inMonth) data-outside-month @endif @if ($isToday && $inMonth) data-today @endif>
                             @if ($inMonth)
-                                <a class="calendar-date" href="{{ $dayUrl }}"
-                                   aria-label="{{ $date->locale('id')->translatedFormat('l, j F Y') }}, {{ $dayTasks->count() }} tugas"
-                                   @if ($isToday) aria-current="date" @endif>
-                                    <time class="calendar-date-number" datetime="{{ $dateValue }}">{{ $date->day }}</time>
+                                <div class="calendar-day-heading">
+                                    <a class="calendar-date" href="{{ $dayUrl }}" aria-describedby="calendar-summary-{{ $dateValue }}"
+                                       @if ($isToday) aria-current="date" @endif>
+                                        <time class="calendar-date-number" datetime="{{ $dateValue }}">{{ $date->day }}</time>
+                                    </a>
                                     @if ($dayTasks->isNotEmpty())
-                                        <span class="calendar-task-count" aria-hidden="true">{{ $dayTasks->count() }}</span>
+                                        <span class="calendar-task-count" aria-hidden="true">{{ $dayTasks->count() }} tugas</span>
                                     @endif
-                                </a>
+                                    <span hidden id="calendar-summary-{{ $dateValue }}">{{ $date->locale('id')->translatedFormat('l, j F Y') }}, {{ $dayTasks->count() }} tugas</span>
+                                </div>
                                 @if ($dayTasks->isNotEmpty())
                                     <ul class="calendar-events">
                                         @foreach ($dayTasks->take(3) as $task)
@@ -64,7 +66,7 @@
                                             </li>
                                         @endforeach
                                         @if ($dayTasks->count() > 3)
-                                            <li><a class="calendar-more link" href="{{ $dayUrl }}">+{{ $dayTasks->count() - 3 }} lainnya</a></li>
+                                            <li><a class="calendar-more link" href="{{ $dayUrl }}" aria-describedby="calendar-summary-{{ $dateValue }}">+{{ $dayTasks->count() - 3 }} lainnya</a></li>
                                         @endif
                                     </ul>
                                 @endif

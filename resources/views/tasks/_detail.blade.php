@@ -61,6 +61,12 @@
             <p class="mt-1 text-sm whitespace-pre-wrap">{{ $task->description }}</p>
         </section>
     @endif
+    @if ($task->evidence_url)
+        <section class="text-sm">
+            <p class="font-semibold">Bukti atau hasil</p>
+            <a href="{{ $task->evidence_url }}" target="_blank" rel="noopener noreferrer" class="link mt-1 inline-block">Buka tautan bukti</a>
+        </section>
+    @endif
     @if ($task->follow_up_date || filled($task->follow_up_note))
         <section class="text-sm">
             <p class="font-semibold">Tindak lanjut</p>
@@ -74,6 +80,9 @@
     @endif
 
     <footer class="flex flex-wrap justify-end gap-2 border-t border-line pt-3">
+        @if ($task->directive_id && $task->user_id === auth()->id())
+            <a class="btn" href="{{ route('directives.show', $task->directive_id) }}"><x-icon name="file" />Lihat arahan</a>
+        @endif
         <a class="btn" href="{{ route('tasks.history', ['task' => $task, ...$returnQuery]) }}"><x-icon name="list-checks" />Riwayat</a>
         @can('update', $task)
             <a class="btn btn-primary" href="{{ route('tasks.edit', ['task' => $task, ...$returnQuery]) }}"><x-icon name="edit" />Edit tugas</a>

@@ -33,7 +33,7 @@ class AuthController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended(route('tasks.index'));
+        return redirect()->intended(route('tasks.index', ['view' => 'today']));
     }
 
     public function logout(Request $request): RedirectResponse

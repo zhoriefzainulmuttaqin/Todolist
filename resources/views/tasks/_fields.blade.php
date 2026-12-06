@@ -51,6 +51,16 @@
     Deskripsi
     <textarea name="description" rows="{{ $editingTask ? 5 : 2 }}" maxlength="2000" placeholder="Catatan atau kriteria selesai" class="input">{{ old('description', $editingTask?->description) }}</textarea>
 </label>
+@php
+    $evidenceUrl = old('evidence_url', $editingTask?->evidence_url);
+    if ($evidenceUrl !== null && ! is_string($evidenceUrl)) {
+        $evidenceUrl = $editingTask?->evidence_url;
+    }
+@endphp
+<label class="field sm:col-span-2">
+    Tautan bukti atau hasil (opsional)
+    <input type="url" name="evidence_url" maxlength="2048" value="{{ $evidenceUrl }}" placeholder="https://" class="input">
+</label>
 <fieldset class="follow-up-fields sm:col-span-2">
     <legend>Tindak lanjut</legend>
     <p class="hint">Tugas berstatus Menunggu muncul di agenda Hari ini saat tanggal tindak lanjut tiba. Tenggat tetap mengikuti tanggal penyelesaian tugas.</p>

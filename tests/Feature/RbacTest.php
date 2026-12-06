@@ -42,7 +42,7 @@ class RbacTest extends TestCase
         $this->seed(SuperAdminSeeder::class);
 
         $this->post('/login', ['email' => 'superadmin@todo.test', 'password' => 'wrong'])->assertSessionHasErrors('email');
-        $this->post('/login', ['email' => 'superadmin@todo.test', 'password' => 'password'])->assertRedirect('/tasks');
+        $this->post('/login', ['email' => 'superadmin@todo.test', 'password' => 'password'])->assertRedirect('/tasks?view=today');
         $this->assertAuthenticated();
 
         $this->post('/logout')->assertRedirect('/login');

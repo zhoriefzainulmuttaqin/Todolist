@@ -25,11 +25,24 @@ class WeeklyReportController extends Controller
         $nextWeekStart = $weekStart->addWeek();
         $nextWeekDates = [$nextWeekStart->toDateString(), $weekEnd->addWeek()->toDateString()];
 
-        $workload = Task::inWorkload($user);
+        $projects = $user->projects()->orderBy('name')->get();
+        $projectValue = $request->query('project');
+        $project = null;
+        if ($projectValue !== null && $projectValue !== '') {
+            $projectId = filter_var($projectValue, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            abort_if($projectId === false, 404);
+            $project = $projects->find($projectId);
+            abort_if($project === null, 404);
+        }
+
+        $workload = Task::inWorkload($user)->when($project, fn (Builder $query) => $query->where('project_id', $project->id));
         $completed = TaskActivity::query()->whereIn('task_id', (clone $workload)->select('id'))
             ->where('created_at', '>=', $weekStart->utc())
             ->where('created_at', '<', $nextWeekStart->utc())
             ->where('changes->status->after', Task::STATUS_DONE)
+            ->whereNotIn('id', TaskActivity::query()->select('changes->status->undone_completion_id')
+                ->whereIn('task_id', (clone $workload)->select('id'))->where('action', 'completion_undone')
+                ->whereNotNull('changes->status->undone_completion_id'))
             ->with('task.assignedUser:id,name')
             ->latest('created_at')->latest('id')->get()
             ->unique('task_id')->values();
@@ -49,9 +62,10 @@ class WeeklyReportController extends Controller
 
         $displayDate = static fn ($date): string => $date->locale('id')->translatedFormat('j M Y');
         $summary = implode("\n\n", [
-            'Rangkuman mingguan · '.$displayDate($weekStart).' – '.$displayDate($weekEnd),
+            'Rangkuman mingguan · '.$displayDate($weekStart).' – '.$displayDate($weekEnd).($project ? ' · '.$project->name : ''),
             $this->section('Selesai selama periode ini', $completed->map(fn (TaskActivity $activity): string => $activity->task->title
-                .' · '.$displayDate($activity->created_at->timezone('Asia/Jakarta')))),
+                .' · '.$displayDate($activity->created_at->timezone('Asia/Jakarta'))
+                .($activity->task->evidence_url ? ' · '.$activity->task->evidence_url : ''))),
             'Posisi pekerjaan terbuka per '.$displayDate($today),
             $this->section('Menunggu tindak lanjut', $waiting->map($this->describeTask(...))),
             $this->section('Perlu keputusan', $decisions->map($this->describeTask(...))),
@@ -59,7 +73,7 @@ class WeeklyReportController extends Controller
                 $nextWeekTasks->map($this->describeTask(...))),
         ]);
 
-        return view('reports.weekly', compact('weekStart', 'weekEnd', 'today', 'completed', 'waiting', 'decisions', 'nextWeekTasks', 'summary'));
+        return view('reports.weekly', compact('weekStart', 'weekEnd', 'today', 'projects', 'project', 'completed', 'waiting', 'decisions', 'nextWeekTasks', 'summary'));
     }
 
     /** @param array{string, string} $period */
@@ -87,6 +101,9 @@ class WeeklyReportController extends Controller
         }
         if ($task->follow_up_note !== null) {
             $parts[] = trim($task->follow_up_note);
+        }
+        if ($task->evidence_url !== null) {
+            $parts[] = $task->evidence_url;
         }
 
         return implode(' · ', $parts);

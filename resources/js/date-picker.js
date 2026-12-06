@@ -11,6 +11,9 @@ const displayMonth = new Intl.DateTimeFormat('id-ID', {
     year: 'numeric',
     timeZone: 'UTC',
 });
+const weekDates = new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC',
+});
 const jakartaDate = new Intl.DateTimeFormat('en-CA', {
     year: 'numeric',
     month: '2-digit',
@@ -52,6 +55,14 @@ function mondayOffset(date) {
     return (date.getUTCDay() + 6) % 7;
 }
 
+function startOfWeek(date) {
+    return addDays(date, -mondayOffset(date));
+}
+
+function weekLabel(monday) {
+    return weekDates.formatRange(monday, addDays(monday, 6));
+}
+
 function supported(date) {
     return date.getUTCFullYear() >= 1 && date.getUTCFullYear() <= 9999;
 }
@@ -65,8 +76,12 @@ function syncField(field) {
     const displayValue = date ? displayDate.format(date) : 'Pilih tanggal';
     const jump = field.hasAttribute('data-date-submit');
 
-    trigger.querySelector('[data-date-value]').textContent = jump ? label : displayValue;
-    trigger.setAttribute('aria-label', jump ? label : label + ', ' + displayValue);
+    let visibleLabel = jump ? label : displayValue;
+    if (field.hasAttribute('data-week-picker') && date) {
+        visibleLabel = weekLabel(startOfWeek(date));
+    }
+    trigger.querySelector('[data-date-value]').textContent = visibleLabel;
+    trigger.setAttribute('aria-label', visibleLabel === label ? label : label + ', ' + visibleLabel);
     trigger.toggleAttribute('data-empty', !date);
     trigger.removeAttribute('aria-invalid');
     message.hidden = true;
@@ -77,6 +92,8 @@ export function initializeDatePicker() {
     if (typeof dialog?.showModal !== 'function') return;
 
     const grid = dialog.querySelector('[data-date-grid]');
+    const weeks = dialog.querySelector('[data-week-options]');
+    const todayButton = dialog.querySelector('[data-date-today]');
     const monthInput = dialog.querySelector('[data-date-month]');
     const yearInput = dialog.querySelector('[data-date-year]');
     const previous = dialog.querySelector('[data-date-prev]');
@@ -126,6 +143,32 @@ export function initializeDatePicker() {
         const first = new Date(cursor);
         first.setUTCDate(1);
         let date = addDays(first, -mondayOffset(first));
+        todayButton.closest('footer').hidden = false;
+        if (activeField.hasAttribute('data-week-picker')) {
+            const options = document.createDocumentFragment();
+            const currentWeek = isoDate(startOfWeek(today));
+            const last = changeMonth(first, year, month + 1);
+            while (date < last) {
+                const value = isoDate(date);
+                const item = document.createElement('li');
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.dataset.week = value;
+                button.textContent = weekLabel(date);
+                button.setAttribute('aria-pressed', String(value === selected));
+                if (value === currentWeek) {
+                    todayButton.closest('footer').hidden = true;
+                    const tag = document.createElement('span');
+                    tag.textContent = 'Pekan ini';
+                    button.append(tag);
+                }
+                item.append(button);
+                options.append(item);
+                date = addDays(date, 7);
+            }
+            weeks.replaceChildren(options);
+            return;
+        }
         const rows = document.createDocumentFragment();
         for (let week = 0; week < 6; week++) {
             const row = document.createElement('tr');
@@ -152,7 +195,9 @@ export function initializeDatePicker() {
     }
 
     function focusDay() {
-        grid.querySelector('[tabindex="0"]').focus({ preventScroll: true });
+        const target = weeks.hidden ? grid.querySelector('[tabindex="0"]')
+            : weeks.querySelector('[aria-pressed=true]') ?? weeks.querySelector('button');
+        target?.focus({ preventScroll: true });
     }
 
     function open(field) {
@@ -162,6 +207,10 @@ export function initializeDatePicker() {
         const selected = readDate(input.value);
         cursor = selected && supported(selected) ? selected : today;
         clear.hidden = input.required || !input.value;
+        const isWeek = field.hasAttribute('data-week-picker');
+        grid.closest('table').hidden = isWeek;
+        weeks.hidden = !isWeek;
+        todayButton.textContent = isWeek ? 'Pekan ini' : 'Hari ini';
         dialog.querySelector('#date-picker-title').textContent = field.dataset.label;
         render();
         dialog.showModal();
@@ -212,7 +261,18 @@ export function initializeDatePicker() {
     });
 
     dialog.querySelector('[data-date-close]').addEventListener('click', () => dialog.close());
-    dialog.querySelector('[data-date-today]').addEventListener('click', () => choose(isoDate(today)));
+    todayButton.addEventListener('click', () => choose(isoDate(weeks.hidden ? today : startOfWeek(today))));
+    weeks.addEventListener('click', (event) => {
+        const option = event.target.closest('[data-week]');
+        if (option) choose(option.dataset.week);
+    });
+    weeks.addEventListener('keydown', (event) => {
+        const option = event.target.closest('[data-week]');
+        if (!option || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+        event.preventDefault();
+        const item = event.key === 'ArrowUp' ? option.parentElement.previousElementSibling : option.parentElement.nextElementSibling;
+        item?.querySelector('button').focus();
+    });
     clear.addEventListener('click', () => choose(''));
     dialog.addEventListener('close', () => {
         if (dialog.open) return;

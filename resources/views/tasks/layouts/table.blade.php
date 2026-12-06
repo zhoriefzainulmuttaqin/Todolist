@@ -11,9 +11,6 @@
         </thead>
         <tbody class="rows">
             @foreach ($tasks as $task)
-                @php
-                    $overdue = $task->due_date && ! $task->is_completed && $task->due_date->toDateString() < now('Asia/Jakarta')->toDateString();
-                @endphp
                 <tr class="align-top transition-colors hover:bg-soft/50" data-task-card>
                     <td class="py-1.5 pl-2"><div class="table-status">@include('tasks._check', ['onDashboard' => true])<span class="task-status" data-status="{{ $task->status }}">{{ \App\Models\Task::STATUS_LABELS[$task->status] }}</span></div></td>
                     <td class="min-w-52 px-3 py-3.5 [overflow-wrap:anywhere]">
@@ -24,8 +21,12 @@
                             <a class="link mt-1 inline-block text-xs" href="{{ route('directives.show', $task->directive_id) }}">Lihat arahan</a>
                         @endif
                     </td>
-                    <td class="px-3 py-3.5 whitespace-nowrap {{ $overdue ? 'font-medium text-danger' : '' }}">
-                        @if ($task->due_date)<time datetime="{{ $task->due_date->toDateString() }}">{{ $task->due_date->locale('id')->translatedFormat('j M Y') }}</time>@if ($overdue)<span class="block text-xs">Lewat tenggat</span>@endif @else<span class="text-muted">—</span>@endif
+                    <td class="px-3 py-3.5 whitespace-nowrap">
+                        @if ($task->due_date)
+                            @include('tasks._due_action')
+                        @else
+                            <span class="text-muted">—</span>
+                        @endif
                     </td>
                     <td class="min-w-28 px-3 py-3.5">
                         @if ($task->follow_up_date)<time class="whitespace-nowrap" datetime="{{ $task->follow_up_date->toDateString() }}">{{ $task->follow_up_date->locale('id')->translatedFormat('j M Y') }}</time>@endif

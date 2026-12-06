@@ -7,7 +7,7 @@
     $byStatus = $tasks->getCollection()->groupBy('status');
 @endphp
 
-<section data-task-board aria-label="Board tugas" tabindex="0"
+<section data-task-board aria-label="Papan tugas" tabindex="0"
          class="task-board">
     @foreach ($columns as $status => $label)
         @php
@@ -57,7 +57,7 @@
                                                 <option value="{{ $value }}" @selected($task->status === $value)>{{ $statusLabel }}</option>
                                             @endforeach
                                         </select>
-                                        <button type="submit" class="btn btn-sm" aria-label="Pindahkan {{ $task->title }}" data-focus-key="move-task-{{ $task->id }}">Pindah</button>
+                                        <button type="submit" class="btn btn-sm" aria-label="Pindah tugas {{ $task->title }}" data-focus-key="move-task-{{ $task->id }}">Pindah</button>
                                     </form>
                                 @endcan
                                 <div class="task-actions ml-auto [&_.btn-icon]:size-9">
