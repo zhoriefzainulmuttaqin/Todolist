@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Fillable([
     'user_id', 'title', 'description', 'priority', 'category', 'source', 'due_date',
     'is_completed', 'directive_id', 'stage', 'assignee', 'status', 'assigned_user_id',
-    'work_type', 'follow_up_date', 'follow_up_note', 'project_id',
+    'work_type', 'follow_up_date', 'follow_up_note', 'project_id', 'evidence_url',
 ])]
 class Task extends Model
 {

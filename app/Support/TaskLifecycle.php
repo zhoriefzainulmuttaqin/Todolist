@@ -17,7 +17,7 @@ class TaskLifecycle
     private const EDITABLE_FIELDS = [
         'title', 'description', 'priority', 'category', 'due_date', 'stage',
         'assignee', 'status', 'project_id', 'is_completed',
-        'work_type', 'follow_up_date', 'follow_up_note',
+        'work_type', 'follow_up_date', 'follow_up_note', 'evidence_url',
     ];
 
     public function create(User $actor, array $attributes, string $channel = 'web'): Task
@@ -64,6 +64,30 @@ class TaskLifecycle
         });
     }
 
+    public function undoCompletion(User $actor, Task $task, int $activityId): Task
+    {
+        return $this->mutate($actor, $task, 'web', 'updateStatus', 'completion_undone', function (Task $locked) use ($actor, $activityId): void {
+            $latest = $locked->activities()->whereNotNull('changes->status->after')->latest('id')->first();
+            if (! $locked->is_completed || $latest?->id !== $activityId || $latest->actor_id !== $actor->id
+                || $latest->action !== 'status_changed' || $latest->changes['status']['after'] !== Task::STATUS_DONE) {
+                throw ValidationException::withMessages(['status' => 'Status tugas sudah berubah. Periksa status terbarunya.']);
+            }
+
+            $locked->status = $latest->changes['status']['before'];
+        }, $activityId);
+    }
+
+    public function attachEvidence(User $actor, Task $task, string $url): Task
+    {
+        return $this->mutate($actor, $task, 'web', 'update', 'updated', function (Task $locked) use ($url): void {
+            if ($locked->evidence_url !== null && $locked->evidence_url !== $url) {
+                throw ValidationException::withMessages(['evidence_url' => 'Bukti sudah ditambahkan. Buka detail tugas untuk mengubahnya.']);
+            }
+
+            $locked->evidence_url = $url;
+        });
+    }
+
     public function archive(User $actor, Task $task, string $channel = 'web'): Task
     {
         return $this->mutate($actor, $task, $channel, 'delete', 'archived', function (Task $locked): void {
@@ -79,9 +103,9 @@ class TaskLifecycle
     }
 
     /** @param Closure(Task): void $apply */
-    private function mutate(User $actor, Task $task, string $channel, string $ability, string $action, Closure $apply): Task
+    private function mutate(User $actor, Task $task, string $channel, string $ability, string $action, Closure $apply, ?int $undoneCompletionId = null): Task
     {
-        return DB::transaction(function () use ($actor, $task, $channel, $ability, $action, $apply): Task {
+        return DB::transaction(function () use ($actor, $task, $channel, $ability, $action, $apply, $undoneCompletionId): Task {
             $locked = Task::query()
                 ->when(in_array($ability, ['update', 'updateStatus'], true), fn ($query) => $query->active())
                 ->lockForUpdate()
@@ -96,7 +120,7 @@ class TaskLifecycle
                     throw new RuntimeException('Task could not be saved.');
                 }
 
-                $this->recordActivity($locked, $actor, $channel, $action, $before);
+                $this->recordActivity($locked, $actor, $channel, $action, $before, $undoneCompletionId);
             }
 
             return $locked;
@@ -140,6 +164,7 @@ class TaskLifecycle
             'work_type' => $task->work_type,
             'follow_up_date' => $task->follow_up_date?->toDateString(),
             'follow_up_note' => $task->follow_up_note,
+            'evidence_url' => $task->evidence_url,
             'stage' => $task->stage,
             'assignee' => $task->assignee,
             'status' => $task->status,
@@ -149,7 +174,7 @@ class TaskLifecycle
     }
 
     /** @param array<string, int|string|null> $before */
-    private function recordActivity(Task $task, User $actor, string $channel, string $action, array $before): void
+    private function recordActivity(Task $task, User $actor, string $channel, string $action, array $before, ?int $undoneCompletionId = null): void
     {
         $changes = [];
         foreach ($this->snapshot($task) as $field => $value) {
@@ -161,6 +186,10 @@ class TaskLifecycle
 
         if ($changes === []) {
             return;
+        }
+
+        if ($undoneCompletionId !== null) {
+            $changes['status']['undone_completion_id'] = $undoneCompletionId;
         }
 
         if (isset($changes['assigned_user_id'])) {

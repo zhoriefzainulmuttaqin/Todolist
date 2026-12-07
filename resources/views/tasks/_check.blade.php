@@ -1,5 +1,5 @@
 @can('updateStatus', $task)
-    <form method="POST" action="{{ route('tasks.toggle', $task) }}" @if ($onDashboard) data-ajax @endif>
+    <form method="POST" action="{{ route('tasks.toggle', $task) }}" @if ($onDashboard) data-ajax @endif @unless ($task->is_completed) data-completing @endunless>
         @csrf @method('PATCH')
         <input type="hidden" name="status" value="{{ $task->is_completed ? 'todo' : 'done' }}">
         <button type="submit" class="task-check" data-focus-key="{{ $checkFocusKey ?? 'task-'.$task->id }}" data-priority="{{ $task->priority }}"

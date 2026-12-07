@@ -14,6 +14,7 @@
     --color-soft: var(--soft);
     --color-line: var(--line);
     --color-line-strong: var(--line-strong);
+    --color-control-border: var(--control-border);
     --color-ink: var(--ink);
     --color-muted: var(--muted);
     --color-accent: var(--accent);
@@ -32,6 +33,7 @@
     --soft: #eef2f7;
     --line: #dfe5ee;
     --line-strong: #b7c3d2;
+    --control-border: #76859a;
     --ink: #18263b;
     --muted: #516277;
     --accent: #2455bc;
@@ -55,6 +57,7 @@
         --soft: #223145;
         --line: #324154;
         --line-strong: #53647a;
+        --control-border: #8393a8;
         --ink: #edf2fa;
         --muted: #b2bfd1;
         --accent: #9abaFF;
@@ -108,7 +111,7 @@
     .field { @apply grid min-w-0 content-start gap-1.5 text-sm font-medium; }
     .hint { @apply text-xs font-normal text-muted; }
     .input {
-        @apply block min-h-11 w-full min-w-0 rounded-lg border border-line-strong bg-surface px-3 py-2 text-base font-normal text-ink transition-[border-color,box-shadow] sm:min-h-10 sm:text-sm;
+        @apply block min-h-11 w-full min-w-0 rounded-lg border border-control-border bg-surface px-3 py-2 text-base font-normal text-ink transition-[border-color,box-shadow] sm:min-h-10 sm:text-sm;
     }
     .input:focus { @apply border-accent ring-3 ring-accent/20 outline-none; }
     .input:user-invalid, .input[aria-invalid=true] { @apply border-danger; }
@@ -166,7 +169,7 @@
     .meta { @apply inline-flex min-w-0 items-center gap-1 leading-5; }
     .meta .icon { @apply size-3.5; }
     .task-check { @apply grid size-10 shrink-0 place-items-center rounded-full; }
-    .task-check > span { @apply grid size-5 place-items-center rounded-full border-[1.5px] border-line-strong text-transparent transition-colors; }
+    .task-check > span { @apply grid size-5 place-items-center rounded-full border-[1.5px] border-control-border text-transparent transition-colors; }
     .task-check[data-priority=high] > span { @apply border-warning; }
     .task-check .icon { @apply size-3; }
     button.task-check:hover > span { @apply border-accent bg-accent-soft text-accent; }

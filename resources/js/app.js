@@ -1,11 +1,15 @@
 import { initializeDatePicker } from './date-picker';
+import { syncAgendaDisclosures } from './agenda-disclosures';
 import { initializeTaskDetail } from './task-detail';
+import { initializeWorkspaceMenu } from './workspace-menu';
 
 initializeDatePicker();
 initializeTaskDetail();
+initializeWorkspaceMenu();
 
 const csrf = document.querySelector('meta[name="csrf-token"]')?.content;
 const list = document.getElementById('app-list');
+syncAgendaDisclosures(list?.querySelector('[data-task-agenda]'));
 
 function toast(message, type = 'success') {
     const container = document.getElementById('toasts');
@@ -20,6 +24,19 @@ function toast(message, type = 'success') {
 }
 
 document.querySelectorAll('[data-toast]').forEach((item) => setTimeout(() => item.remove(), 4500));
+
+function dismissCompletion(feedback) {
+    const target = list?.querySelector(`[data-focus-key="task-${CSS.escape(feedback.dataset.completionFeedback)}"]`);
+    feedback.remove();
+    (target ?? document.getElementById('content'))?.focus({ preventScroll: true });
+}
+
+document.addEventListener('click', (event) => {
+    const close = event.target.closest('[data-dismiss-completion]');
+    if (!close) return;
+    event.preventDefault();
+    dismissCompletion(close.closest('[data-completion-feedback]'));
+});
 
 const confirmDialog = document.getElementById('confirm-dialog');
 
@@ -46,11 +63,6 @@ function askConfirmation(form, submitter) {
     confirmDialog.showModal();
 }
 
-window.matchMedia('(width >= 48rem)').addEventListener('change', ({ matches }) => {
-    const sidebar = document.getElementById('sidebar');
-    if (matches && sidebar?.matches(':popover-open')) sidebar.hidePopover();
-});
-
 let listRequest;
 
 function syncTaskDateNavigation(url) {
@@ -73,7 +85,7 @@ function syncTaskDateNavigation(url) {
     }
 }
 
-async function refreshList(url, focusKey) {
+async function refreshList(url, focusKey, { background = false } = {}) {
     listRequest?.abort();
     const request = new AbortController();
     listRequest = request;
@@ -87,11 +99,21 @@ async function refreshList(url, focusKey) {
         if (!response.ok || response.redirected) return false;
 
         const html = await response.text();
-        if (request.signal.aborted) return null;
+        if (request.signal.aborted || (background && !canRefreshTaskContent())) return null;
 
-        const boardScroll = list.querySelector('[data-task-board]')?.scrollLeft;
-        list.innerHTML = html;
-        const board = list.querySelector('[data-task-board]');
+        const template = document.createElement('template');
+        template.innerHTML = html;
+        const agenda = list.querySelector('[data-task-agenda]');
+        const results = list.querySelector('[data-task-results]');
+        const nextAgenda = template.content.querySelector('[data-task-agenda]');
+        const nextResults = template.content.querySelector('[data-task-results]');
+        if (!results || !nextResults || Boolean(agenda) !== Boolean(nextAgenda)) return false;
+
+        const boardScroll = results.querySelector('[data-task-board]')?.scrollLeft;
+        syncAgendaDisclosures(nextAgenda, agenda);
+        agenda?.replaceWith(nextAgenda);
+        results.replaceWith(nextResults);
+        const board = nextResults.querySelector('[data-task-board]');
         if (board && boardScroll !== undefined) board.scrollLeft = boardScroll;
 
         if (focusKey) {
@@ -182,9 +204,31 @@ document.addEventListener('submit', async (event) => {
             form.querySelector('input[name="title"]')?.focus();
         }
 
+        let feedback = null;
+        if (form.matches('[data-completing]')) {
+            const { feedback_html: html } = await response.json();
+            if (html) {
+                const container = document.getElementById('toasts');
+                container.querySelector('[data-completion-feedback]')?.remove();
+                container.insertAdjacentHTML('afterbegin', html);
+                feedback = container.querySelector('[data-completion-feedback]');
+                feedback.querySelector('#completion-heading').focus({ preventScroll: true });
+            } else {
+                toast('Tugas sudah selesai.');
+            }
+        } else if (form.matches('[data-completion-evidence]')) {
+            feedback = form.closest('[data-completion-feedback]');
+            const saved = document.createElement('p');
+            saved.className = 'self-center text-sm text-muted';
+            saved.textContent = 'Bukti ditambahkan.';
+            form.closest('details').replaceWith(saved);
+            feedback.querySelector('[data-completion-undo] button').focus({ preventScroll: true });
+        } else if (form.matches('[data-completion-undo]')) {
+            dismissCompletion(form.closest('[data-completion-feedback]'));
+        }
         if (form.dataset.success) toast(form.dataset.success);
 
-        if (!await refreshList(location.href, button?.dataset.focusKey) && !listRequest) {
+        if (!await refreshList(location.href, feedback ? null : button?.dataset.focusKey) && !listRequest && !feedback) {
             location.reload();
         }
     } catch {
@@ -248,9 +292,13 @@ let lastSignature;
 let lastAiCount;
 let checking = false;
 
+function canRefreshTaskContent() {
+    return !saving && !confirmDialog?.open
+        && !list.querySelector('[data-task-agenda]:focus-within, [data-task-results]:focus-within');
+}
+
 async function syncSignature() {
-    if (!list?.dataset.signatureUrl || checking || saving || listRequest || document.hidden) return;
-    if (list.contains(document.activeElement) || confirmDialog?.open) return;
+    if (!list?.dataset.signatureUrl || checking || listRequest || document.hidden || !canRefreshTaskContent()) return;
 
     checking = true;
     try {
@@ -259,7 +307,7 @@ async function syncSignature() {
         const { sig, ai } = await response.json();
 
         if (lastSignature !== undefined && sig !== lastSignature) {
-            if (saving || listRequest || confirmDialog?.open || list.contains(document.activeElement) || !await refreshList(location.href)) return;
+            if (listRequest || !canRefreshTaskContent() || !await refreshList(location.href, undefined, { background: true })) return;
             if (ai > lastAiCount) toast(`AI menambahkan ${ai - lastAiCount} tugas`);
         }
 
@@ -274,5 +322,8 @@ async function syncSignature() {
 
 if (list?.dataset.signatureUrl) {
     syncSignature();
-    setInterval(syncSignature, 3000);
+    setInterval(syncSignature, 15_000);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) syncSignature();
+    });
 }

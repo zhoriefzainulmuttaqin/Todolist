@@ -7,6 +7,7 @@ use App\Models\Task;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolesAndPermissionsSeeder;
+use Dom\HTMLDocument;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -200,6 +201,64 @@ class PersonalTaskAgendaTest extends TestCase
         $this->assertTrue($all->viewData('decisionTasks')->isEmpty());
     }
 
+    public function test_empty_agenda_has_one_summary_and_a_populated_category_replaces_it(): void
+    {
+        $this->get('/tasks?view=today')->assertOk()
+            ->assertSee('Tidak ada yang perlu ditindaklanjuti hari ini.')
+            ->assertDontSee('id="today-overdue"', false)
+            ->assertDontSee('id="today-follow-up"', false)
+            ->assertDontSee('id="today-decisions"', false);
+
+        Task::factory()->for($this->user)->create(['title' => 'Setujui desain', 'work_type' => 'decision']);
+
+        $this->get('/tasks?view=today', ['X-Partial' => '1'])->assertOk()
+            ->assertSee('id="today-decisions"', false)
+            ->assertDontSee('Tidak ada yang perlu ditindaklanjuti hari ini.')
+            ->assertDontSee('id="today-follow-up"', false);
+    }
+
+    public function test_today_links_to_quick_entry_and_discloses_overdue_tasks_without_closing_focus(): void
+    {
+        Task::factory()->for($this->user)->create(['title' => 'Kirim notula', 'due_date' => '2026-12-01']);
+
+        $page = $this->get('/tasks?view=today')->assertOk();
+        $document = HTMLDocument::createFromString($page->getContent(), LIBXML_NOERROR);
+
+        $this->assertNotNull($document->querySelector('header a[href="#quick-task-title"]'));
+        $this->assertNotNull($document->querySelector('form[data-quick-add] input#quick-task-title[name="title"]'));
+        $this->assertNull($document->querySelector('details #today-focus'));
+        $overdue = $document->querySelector('details[data-agenda-disclosure="overdue"]');
+        $this->assertStringContainsString('Terlambat', $overdue->querySelector('summary')->textContent);
+        $this->assertStringContainsString('3 hari', $overdue->querySelector('summary')->textContent);
+        $this->assertStringContainsString('Kirim notula', $overdue->querySelector('ul')->textContent);
+    }
+
+    public function test_inline_focus_picker_orders_open_tasks_by_deadline_and_searches_within_project_and_pic(): void
+    {
+        $project = Project::factory()->for($this->user)->create();
+        $eligible = Task::factory()->for($this->user)->for($project)->count(4)->sequence(
+            ['title' => 'Riset tanpa tanggal', 'due_date' => null],
+            ['title' => 'Laporan besok', 'due_date' => '2026-12-05'],
+            ['title' => 'Laporan hari ini', 'due_date' => '2026-12-04'],
+            ['title' => 'Laporan terlambat', 'due_date' => '2026-12-03'],
+        )->create(['assignee' => 'Eva']);
+        Task::factory()->for($this->user)->for($project)->create(['title' => 'Selesai', 'assignee' => 'Eva', 'status' => 'done']);
+        Task::factory()->for($this->user)->for($project)->create(['title' => 'Arsip', 'assignee' => 'Eva', 'archived_at' => now()]);
+        Task::factory()->for($this->user)->for($project)->create(['title' => 'Milik Ari', 'assignee' => 'Ari']);
+        Task::factory()->for($this->user)->create(['title' => 'Proyek lain', 'assignee' => 'Eva']);
+        $focused = Task::factory()->for($this->user)->for($project)->create(['title' => 'Sudah fokus', 'assignee' => 'Eva']);
+        $this->patch(route('tasks.focus', $focused), ['focused' => true])->assertRedirect();
+        $query = ['view' => 'today', 'pick_focus' => 1, 'project' => $project->id, 'pic_name' => 'Eva'];
+
+        $page = $this->get(route('tasks.index', $query))->assertOk()->assertSee('1/3');
+        $this->assertSame([$eligible[3]->id, $eligible[2]->id, $eligible[1]->id, $eligible[0]->id], $page->viewData('focusOptions')->getCollection()->modelKeys());
+
+        $result = $this->get(route('tasks.index', $query + ['focus_search' => 'besok']), ['X-Partial' => '1'])->assertOk();
+        $this->assertSame([$eligible[1]->id], $result->viewData('focusOptions')->getCollection()->modelKeys());
+        $this->patch(route('tasks.focus', $eligible[1]), ['focused' => true])->assertRedirect();
+        $this->get(route('tasks.index', $query), ['X-Partial' => '1'])->assertOk()->assertSee('2/3');
+    }
+
     public function test_focus_is_idempotent_and_limited_per_user_and_jakarta_day(): void
     {
         $tasks = Task::factory()->for($this->user)->count(4)->sequence(
@@ -213,6 +272,11 @@ class PersonalTaskAgendaTest extends TestCase
         $this->patch("/tasks/{$tasks[0]->id}/status", ['status' => 'done'])->assertRedirect();
         $today = $this->get('/tasks?view=today')->assertOk();
         $this->assertEqualsCanonicalizing($tasks->take(3)->modelKeys(), $today->viewData('focusTasks')->modelKeys());
+        $this->get('/tasks?view=today&pic_name=Eva&pick_focus=1')->assertOk()
+            ->assertSee('3/3')
+            ->assertSee('3 fokus di luar filter ini')
+            ->assertDontSee('Cari tugas fokus')
+            ->assertDontSee('Pilih tugas fokus');
         $all = $this->get('/tasks')->assertOk();
         $this->assertTrue($all->viewData('focusTasks')->isEmpty());
         $this->assertEqualsCanonicalizing($tasks->take(3)->modelKeys(), $all->viewData('focusedTaskIds'));

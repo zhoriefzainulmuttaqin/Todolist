@@ -1,8 +1,8 @@
-<div class="today-agenda">
+<div class="today-agenda" data-task-agenda>
     <section class="panel agenda-panel" aria-labelledby="today-focus">
         <header class="agenda-heading">
             <x-icon name="sun" /><h2 id="today-focus" class="section-title" tabindex="-1" data-focus-key="focus-heading">Fokus hari ini</h2>
-            <span class="agenda-count" aria-label="{{ $focusTasks->count() }} dari 3 tugas">{{ $focusTasks->count() }}/3</span>
+            <span class="agenda-count" aria-label="{{ count($focusedTaskIds) }} dari 3 tugas">{{ count($focusedTaskIds) }}/3</span>
         </header>
         @if ($focusTasks->isNotEmpty())
             <ul class="agenda-items">
@@ -17,19 +17,45 @@
                     </li>
                 @endforeach
             </ul>
-        @else
-            <p class="agenda-empty">Pilih hingga tiga tugas dari daftar dengan tombol fokus <x-icon name="sun" />.</p>
         @endif
-        @if ($focusTasks->count() < 3)
-            <a class="link agenda-more" href="{{ route('tasks.index', ['view' => 'all']) }}">Pilih dari semua tugas <x-icon name="chevron-right" /></a>
+        @if (count($focusedTaskIds) > $focusTasks->count())
+            <a class="link agenda-more" href="{{ route('tasks.index', ['view' => 'today']) }}#today-focus">{{ count($focusedTaskIds) - $focusTasks->count() }} fokus di luar filter ini</a>
+        @endif
+        @if (count($focusedTaskIds) < 3)
+            @include('tasks._focus_picker')
         @endif
     </section>
-    <section class="panel agenda-panel" aria-labelledby="today-follow-up">
-        <header class="agenda-heading">
-            <x-icon name="upcoming" /><h2 id="today-follow-up" class="section-title" tabindex="-1" data-focus-key="follow-up-heading">Tindak lanjut</h2>
-            <span class="agenda-count">{{ $followUpTasks->count() }}</span>
-        </header>
-        @if ($followUpTasks->isNotEmpty())
+    @if ($overdueCount > 0)
+        <details class="panel agenda-panel agenda-overdue group/agenda" data-agenda-disclosure="overdue">
+            @php($oldestDueDate = $overdueTasks->first()?->due_date)
+            @include('tasks._agenda_summary', [
+                'headingId' => 'today-overdue', 'focusKey' => 'overdue-heading', 'icon' => 'alert',
+                'label' => 'Terlambat', 'count' => $overdueCount,
+                'hint' => $oldestDueDate ? 'Terlama '.(int) $today->setDateFrom($oldestDueDate)->diffInDays($today).' hari' : null,
+            ])
+            <ul class="agenda-items">
+                @foreach ($overdueTasks as $task)
+                    <li data-task-card>
+                        @include('tasks._check', ['onDashboard' => true, 'checkFocusKey' => 'overdue-heading'])
+                        <div class="agenda-item-copy">
+                            @include('tasks._agenda_link')
+                            @include('tasks._due_action')
+                        </div>
+                        @include('tasks._focus', ['focusContext' => 'overdue'])
+                    </li>
+                @endforeach
+            </ul>
+            @if ($overdueCount > $overdueTasks->count())
+                <a class="link agenda-more" href="{{ route('tasks.index', ['view' => 'today', 'filter' => 'active'] + array_diff_key($filterQuery, ['q' => true])) }}#task-list-heading">Lihat daftar tenggat <x-icon name="chevron-right" /></a>
+            @endif
+        </details>
+    @endif
+    @if ($followUpTasks->isNotEmpty())
+        <details class="panel agenda-panel group/agenda" data-agenda-disclosure="follow-up">
+            @include('tasks._agenda_summary', [
+                'headingId' => 'today-follow-up', 'focusKey' => 'follow-up-heading', 'icon' => 'upcoming',
+                'label' => 'Tindak lanjut', 'count' => $followUpTasks->count(),
+            ])
             <ul class="agenda-items">
                 @foreach ($followUpTasks as $task)
                     <li data-task-card>
@@ -43,16 +69,14 @@
                     </li>
                 @endforeach
             </ul>
-        @else
-            <p class="agenda-empty">Belum ada tugas menunggu yang perlu ditindaklanjuti hari ini.</p>
-        @endif
-    </section>
-    <section class="panel agenda-panel" aria-labelledby="today-decisions">
-        <header class="agenda-heading">
-            <x-icon name="flag" /><h2 id="today-decisions" class="section-title" tabindex="-1" data-focus-key="decision-heading">Perlu keputusan</h2>
-            <span class="agenda-count">{{ $decisionTasks->count() }}</span>
-        </header>
-        @if ($decisionTasks->isNotEmpty())
+        </details>
+    @endif
+    @if ($decisionTasks->isNotEmpty())
+        <details class="panel agenda-panel group/agenda" data-agenda-disclosure="decisions">
+            @include('tasks._agenda_summary', [
+                'headingId' => 'today-decisions', 'focusKey' => 'decision-heading', 'icon' => 'flag',
+                'label' => 'Perlu keputusan', 'count' => $decisionTasks->count(),
+            ])
             <ul class="agenda-items">
                 @foreach ($decisionTasks as $task)
                     <li data-task-card>
@@ -72,8 +96,9 @@
                     </li>
                 @endforeach
             </ul>
-        @else
-            <p class="agenda-empty">Belum ada keputusan yang perlu diambil.</p>
-        @endif
-    </section>
+        </details>
+    @endif
+    @if (! $overdueCount && $followUpTasks->isEmpty() && $decisionTasks->isEmpty())
+        <p class="agenda-empty flex items-center gap-2 self-center"><x-icon name="check" />Tidak ada yang perlu ditindaklanjuti hari ini.</p>
+    @endif
 </div>

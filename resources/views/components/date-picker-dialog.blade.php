@@ -1,7 +1,7 @@
 <dialog id="date-picker-dialog" class="date-dialog" aria-labelledby="date-picker-title">
     <header class="date-dialog-head">
         <h2 id="date-picker-title" class="section-title">Pilih tanggal</h2>
-        <button class="btn btn-quiet btn-icon" type="button" data-date-close aria-label="Tutup pemilih tanggal"><x-icon name="x" /></button>
+        <button class="btn btn-quiet btn-icon" type="button" data-date-close aria-label="Tutup pemilih"><x-icon name="x" /></button>
     </header>
 
     <div class="date-dialog-nav">
@@ -26,6 +26,7 @@
         </thead>
         <tbody data-date-grid></tbody>
     </table>
+    <ul class="date-week-options" data-week-options aria-labelledby="date-picker-month-title" hidden></ul>
 
     <footer class="date-dialog-footer">
         <button class="btn btn-quiet" type="button" data-date-clear>Kosongkan</button>

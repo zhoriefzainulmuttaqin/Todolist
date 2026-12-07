@@ -1,11 +1,12 @@
 @php
     $clearSearchUrl = route('tasks.index', $displayQuery + array_diff_key($filterQuery, ['q' => true]));
     $picKey = $picName === null ? null : \App\Support\TaskPicNames::key($picName);
+    $layoutOptions = ['list' => ['Daftar', 'list'], 'board' => ['Papan', 'board'], 'calendar' => ['Kalender', 'calendar'], 'table' => ['Tabel', 'table']];
+    $activePic = $picName ?? ($pic !== null ? ($picOptions->firstWhere('id', $pic)?->name ?? 'terpilih') : null);
 @endphp
 
 @if ($agenda === 'today')
-    @include('tasks._today')
-    <h2 class="section-title mb-3">Daftar berdasarkan tenggat</h2>
+    <h2 id="task-list-heading" class="section-title mb-3 scroll-mt-20">Daftar berdasarkan tenggat</h2>
 @endif
 
 <div class="task-overview">
@@ -25,18 +26,18 @@
 </div>
 
 <section class="task-toolbar" aria-label="Pengaturan tampilan tugas">
-    <nav class="task-layouts" aria-label="Tampilan tugas">
-        @foreach (['list' => ['List', 'list'], 'board' => ['Board', 'board'], 'calendar' => ['Kalender', 'calendar'], 'table' => ['Tabel', 'table']] as $mode => [$label, $icon])
-            <a class="task-layout" @if ($layout === $mode) aria-current="true" @endif title="{{ $label }}"
-               href="{{ route('tasks.index', $agendaQuery + $filterQuery + ($mode === 'list' ? [] : ['layout' => $mode]) + ($mode === 'calendar' && $month ? ['month' => $month->format('Y-m')] : [])) }}"><x-icon :name="$icon" /><span>{{ $label }}</span></a>
-        @endforeach
-    </nav>
+    <div class="task-layout-desktop">@include('tasks._layout_options')</div>
     <form method="GET" action="{{ route('tasks.index') }}" data-search role="search" class="task-search">
         @if ($project)<input type="hidden" name="project" value="{{ $project->id }}">@endif
         @foreach ($displayQuery as $field => $value)
             <input type="hidden" name="{{ $field }}" value="{{ $value }}">
         @endforeach
         @if ($filter !== 'all')<input type="hidden" name="filter" value="{{ $filter }}">@endif
+        <div class="input-wrap min-w-0 flex-1">
+            <x-icon name="search" />
+            <input class="input" type="search" name="q" value="{{ $search }}" placeholder="Cari tugas" aria-label="Cari tugas atau PIC" enterkeyhint="search" data-focus-key="search-input">
+            <button type="submit" class="btn btn-quiet btn-icon input-action" aria-label="Cari" title="Cari" data-focus-key="search"><x-icon name="chevron-right" /></button>
+        </div>
         @if ($picNames->isNotEmpty() || $picName !== null || $pic !== null)
             <label class="sr-only" for="task-pic-filter">Saring menurut PIC</label>
             @if ($pic !== null && $picName === null)
@@ -49,19 +50,18 @@
                 @endforeach
             </select>
         @endif
-        <div class="input-wrap min-w-0 flex-1">
-            <x-icon name="search" />
-            <input class="input" type="search" name="q" value="{{ $search }}" placeholder="Cari tugas" aria-label="Cari tugas atau PIC" enterkeyhint="search">
-            <button type="submit" class="btn btn-quiet btn-icon input-action" aria-label="Cari" title="Cari" data-focus-key="search"><x-icon name="chevron-right" /></button>
-        </div>
     </form>
+    <details class="task-layout-mobile">
+        <summary class="btn btn-quiet"><x-icon :name="$layoutOptions[$layout][1]" />Tampilan · {{ $layoutOptions[$layout][0] }} <x-icon name="chevron-right" class="layout-chevron" /></summary>
+        @include('tasks._layout_options')
+    </details>
 </section>
 
-@if ($picName !== null || $pic !== null)
-    <p class="mb-3 text-sm text-muted [overflow-wrap:anywhere]">
-        PIC {{ $picName ?? $picOptions->firstWhere('id', $pic)?->name ?? 'terpilih' }} ·
-        <a class="link" href="{{ route('tasks.index', $displayQuery + array_diff_key($filterQuery, ['pic' => true, 'pic_name' => true])) }}" data-nav data-focus-key="search">Hapus filter PIC</a>
-    </p>
+@if ($activePic !== null)
+    <a class="task-filter-chip" href="{{ route('tasks.index', $displayQuery + array_diff_key($filterQuery, ['pic' => true, 'pic_name' => true])) }}"
+       data-nav data-focus-key="pic-filter" aria-label="Hapus filter PIC {{ $activePic }}" title="Hapus filter PIC">
+        <x-icon name="user" /><span>PIC {{ $activePic }}</span><x-icon name="x" />
+    </a>
 @endif
 
 @if ($search !== '')

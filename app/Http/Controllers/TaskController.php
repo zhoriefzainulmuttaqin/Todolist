@@ -58,7 +58,7 @@ class TaskController extends Controller
             });
 
         $legacyPic = $display['pic'];
-        $data = $display + $this->personalPanels($picScope, $display, $focusedIds) + [
+        $data = $display + $this->personalPanels($request, $picScope, $display, $focusedIds) + [
             'focusedTaskIds' => $focusedIds,
             'tasks' => $tasks,
             'groups' => $groups,
@@ -78,21 +78,41 @@ class TaskController extends Controller
         ];
 
         return $request->header('X-Partial')
-            ? view('tasks._list', $data)
+            ? view('tasks._workspace', $data)
             : view('tasks.index', $data);
     }
 
-    private function personalPanels(Builder $scope, array $display, array $focusedIds): array
+    private function personalPanels(Request $request, Builder $scope, array $display, array $focusedIds): array
     {
         if ($display['agenda'] !== 'today') {
-            return ['focusTasks' => new Collection, 'followUpTasks' => new Collection, 'decisionTasks' => new Collection];
+            return [
+                'focusTasks' => new Collection,
+                'overdueTasks' => new Collection,
+                'overdueCount' => 0,
+                'followUpTasks' => new Collection,
+                'decisionTasks' => new Collection,
+            ];
         }
 
         $scope->with(['assignedUser', 'project']);
         $focusRows = (clone $scope)->whereKey($focusedIds)->get();
+        $overdue = (clone $scope)->where('is_completed', false)->where('due_date', '<', $display['agendaDate']);
+        $focusOptions = null;
+        $search = $request->query('focus_search');
+        $focusSearch = is_string($search) ? mb_substr(trim($search), 0, 255) : '';
+        if (count($focusedIds) < 3 && $request->boolean('pick_focus')) {
+            $focusOptions = (clone $scope)->withoutEagerLoads()->where('is_completed', false)->whereNotIn('id', $focusedIds)
+                ->when($focusSearch !== '', fn (Builder $query) => $query->where('title', 'like', '%'.$focusSearch.'%'))
+                ->orderByRaw('case when due_date is null then 1 else 0 end')->orderBy('due_date')->orderBy('title')->orderBy('id')
+                ->simplePaginate(8, ['id', 'title', 'due_date', 'is_completed'], 'focus_page')->withQueryString()->fragment('focus-picker');
+        }
 
         return [
             'focusTasks' => $focusRows->sortBy(fn (Task $task): int => array_search($task->id, $focusedIds, true))->values(),
+            'focusOptions' => $focusOptions,
+            'focusSearch' => $focusSearch,
+            'overdueCount' => $overdue->count(),
+            'overdueTasks' => $overdue->orderBy('due_date')->orderBy('id')->limit(3)->get(),
             'followUpTasks' => (clone $scope)->where('status', Task::STATUS_WAITING)
                 ->where('follow_up_date', '<', $display['today']->addDay()->toDateString())
                 ->orderBy('follow_up_date')->orderBy('id')->get(),
@@ -117,11 +137,11 @@ class TaskController extends Controller
         ]);
     }
 
-    public function store(Request $request, TaskLifecycle $lifecycle): RedirectResponse
+    public function store(Request $request, TaskLifecycle $lifecycle): RedirectResponse|Response
     {
         $lifecycle->create($request->user(), $this->validated($request));
 
-        return back()->with('status', 'Tugas ditambahkan.');
+        return $request->expectsJson() ? response()->noContent() : back()->with('status', 'Tugas ditambahkan.');
     }
 
     public function show(Request $request, Task $task): Response
@@ -159,43 +179,86 @@ class TaskController extends Controller
         return redirect($this->taskReturnUrl($request, $task))->with('status', 'Tugas diperbarui.');
     }
 
-    public function toggle(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse
+    public function toggle(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse|JsonResponse|Response
     {
         Gate::authorize('updateStatus', $task);
         $data = $request->validate(['status' => ['sometimes', 'required', Rule::in(Task::STATUSES)]]);
+        if (($data['status'] ?? null) === Task::STATUS_DONE) {
+            $feedback = DB::transaction(function () use ($request, $task, $lifecycle): ?array {
+                $completed = $lifecycle->changeStatus($request->user(), $task, Task::STATUS_DONE);
+                if (! $completed->wasChanged('status')) {
+                    return null;
+                }
+
+                return [
+                    'taskId' => $completed->id,
+                    'title' => $completed->title,
+                    'hasEvidence' => filled($completed->evidence_url),
+                    'completionId' => $completed->activities()->max('id'),
+                ];
+            }, attempts: 3);
+
+            if ($request->expectsJson()) {
+                return response()->json(['feedback_html' => $feedback ? view('tasks._completion_feedback', $feedback)->render() : null]);
+            }
+
+            return back()->with('completion_feedback', $feedback);
+        }
+
         if (isset($data['status'])) {
             $lifecycle->changeStatus($request->user(), $task, $data['status']);
         } else {
             $lifecycle->toggle($request->user(), $task);
         }
 
-        return back();
+        return $request->expectsJson() ? response()->noContent() : back();
     }
 
-    public function status(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse
+    public function undoCompletion(Request $request, Task $task, int $activity, TaskLifecycle $lifecycle): RedirectResponse|Response
+    {
+        Gate::authorize('updateStatus', $task);
+        $lifecycle->undoCompletion($request->user(), $task, $activity);
+
+        return $request->expectsJson() ? response()->noContent() : back()->with('status', 'Penyelesaian diurungkan.');
+    }
+
+    public function storeEvidence(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse|Response
+    {
+        Gate::authorize('update', $task);
+        $data = $request->validate(['evidence_url' => ['required', 'url:http,https', 'max:2048']]);
+        $lifecycle->attachEvidence($request->user(), $task, $data['evidence_url']);
+
+        return $request->expectsJson() ? response()->noContent() : back()->with('status', 'Bukti ditambahkan.');
+    }
+
+    public function status(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse|Response
     {
         Gate::authorize('updateStatus', $task);
         $data = $request->validate(['status' => ['required', Rule::in(Task::STATUSES)]]);
         $lifecycle->changeStatus($request->user(), $task, $data['status']);
 
-        return redirect($this->taskReturnUrl($request, $task))->with('status', 'Status tugas diperbarui.');
+        return $request->expectsJson()
+            ? response()->noContent()
+            : redirect($this->taskReturnUrl($request, $task))->with('status', 'Status tugas diperbarui.');
     }
 
-    public function focus(Request $request, Task $task, DailyTaskFocus $focus): RedirectResponse
+    public function focus(Request $request, Task $task, DailyTaskFocus $focus): RedirectResponse|Response
     {
         $request->validate(['focused' => ['required', 'boolean']]);
         $focused = $request->boolean('focused');
         $focus->set($request->user(), $task, now('Asia/Jakarta')->toDateString(), $focused);
 
-        return back()->with('status', $focused ? 'Ditambahkan ke fokus hari ini.' : 'Dilepas dari fokus hari ini.');
+        return $request->expectsJson()
+            ? response()->noContent()
+            : back()->with('status', $focused ? 'Ditambahkan ke fokus hari ini.' : 'Dilepas dari fokus hari ini.');
     }
 
-    public function destroy(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse
+    public function destroy(Request $request, Task $task, TaskLifecycle $lifecycle): RedirectResponse|Response
     {
         Gate::authorize('delete', $task);
         $lifecycle->archive($request->user(), $task);
 
-        return back()->with('status', 'Tugas diarsipkan.');
+        return $request->expectsJson() ? response()->noContent() : back()->with('status', 'Tugas diarsipkan.');
     }
 
     public function clearCompleted(Request $request, TaskLifecycle $lifecycle): RedirectResponse
@@ -238,6 +301,24 @@ class TaskController extends Controller
         $lifecycle->restore($request->user(), $task);
 
         return redirect()->route('tasks.archive')->with('status', 'Tugas dipulihkan ke daftar tugas.');
+    }
+
+    public function reschedule(Request $request, Task $task, TaskLifecycle $lifecycle): Response|RedirectResponse
+    {
+        Gate::authorize('update', $task);
+        $today = now('Asia/Jakarta')->toDateString();
+        $data = $request->validate([
+            'due_date' => ['bail', 'required', 'date_format:Y-m-d', 'after_or_equal:'.$today],
+        ], [
+            'due_date.required' => 'Pilih tenggat baru.',
+            'due_date.date_format' => 'Masukkan tanggal yang valid.',
+            'due_date.after_or_equal' => 'Pilih hari ini atau tanggal setelahnya.',
+        ]);
+        $lifecycle->update($request->user(), $task, $data);
+
+        return $request->expectsJson()
+            ? response()->noContent()
+            : back()->with('status', 'Tenggat diperbarui.');
     }
 
     public function history(Request $request, Task $task): View
@@ -465,6 +546,7 @@ class TaskController extends Controller
         $data = $request->validate([
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
+            'evidence_url' => ['sometimes', 'bail', 'nullable', 'string', 'max:2048', 'url:http,https'],
             'priority' => ['nullable', Rule::in(Task::PRIORITIES)],
             'category' => ['nullable', 'string', 'max:50'],
             'due_date' => ['nullable', 'date'],
@@ -475,6 +557,10 @@ class TaskController extends Controller
             'assignee' => ['nullable', 'string', 'max:120'],
             'assigned_user_id' => ['prohibited'],
             'project_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
+        ], [
+            'evidence_url.string' => 'Masukkan tautan bukti dengan alamat HTTP atau HTTPS yang valid.',
+            'evidence_url.url' => 'Masukkan tautan bukti dengan alamat HTTP atau HTTPS yang valid.',
+            'evidence_url.max' => 'Tautan bukti maksimal 2048 karakter.',
         ]);
         if (isset($data['status_change'])) {
             $data['status'] = $data['status_change'];

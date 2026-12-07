@@ -10,7 +10,7 @@ use App\Http\Controllers\TaskController;
 use App\Http\Controllers\WeeklyReportController;
 use Illuminate\Support\Facades\Route;
 
-Route::redirect('/', '/tasks');
+Route::redirect('/', '/tasks?view=today');
 Route::get('integrations/openapi.json', [ConnectController::class, 'openApi'])->name('connect.openapi');
 
 Route::middleware('guest')->group(function () {
@@ -45,9 +45,12 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::put('tasks/{task}', [TaskController::class, 'update'])->name('tasks.update');
         Route::get('tasks/{task}/history', [TaskController::class, 'history'])->name('tasks.history');
         Route::patch('tasks/{task}/status', [TaskController::class, 'status'])->name('tasks.status');
+        Route::patch('tasks/{task}/due-date', [TaskController::class, 'reschedule'])->name('tasks.reschedule');
         Route::patch('tasks/{task}/focus', [TaskController::class, 'focus'])->name('tasks.focus');
         Route::patch('tasks/{task}/restore', [TaskController::class, 'restore'])->name('tasks.restore');
         Route::patch('tasks/{task}/toggle', [TaskController::class, 'toggle'])->name('tasks.toggle');
+        Route::patch('tasks/{task}/completions/{activity}/undo', [TaskController::class, 'undoCompletion'])->whereNumber('activity')->name('tasks.completion.undo');
+        Route::patch('tasks/{task}/evidence', [TaskController::class, 'storeEvidence'])->name('tasks.evidence.store');
         Route::delete('tasks/{task}', [TaskController::class, 'destroy'])->name('tasks.destroy');
         Route::get('reports/weekly', WeeklyReportController::class)->name('reports.weekly');
     });

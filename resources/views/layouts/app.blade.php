@@ -14,16 +14,17 @@
         @php
             $account = auth()->user();
             $home = match (true) {
-                $account->can('tasks.view') => route('tasks.index'),
+                $account->can('tasks.view') => route('tasks.index', ['view' => 'today']),
                 $account->can('mcp.use') => route('connect'),
                 $account->can('users.manage') => route('admin.users.index'),
                 $account->can('roles.manage') => route('admin.roles.index'),
                 default => '#content',
             };
+            $isProjectPage = request()->routeIs('projects.*') || (request()->routeIs('tasks.*') && request()->filled('project'));
             $section = match (true) {
                 request()->routeIs('directives.*', 'connect') => 'Asisten AI',
                 request()->routeIs('admin.*') => 'Administrasi',
-                request()->routeIs('projects.*') || request()->filled('project') => 'Proyek',
+                $isProjectPage => 'Proyek',
                 request()->routeIs('reports.weekly') => 'Rangkuman mingguan',
                 default => 'Tugas',
             };
@@ -33,7 +34,7 @@
         @endphp
         <div class="workspace-shell">
             <header class="workspace-context">
-                <button type="button" class="ws-menu-button" popovertarget="sidebar" aria-label="Buka menu" title="Buka menu">
+                <button type="button" class="ws-menu-button" data-open-menu popovertarget="sidebar" aria-label="Buka menu" title="Buka menu">
                     <x-icon name="menu" />
                 </button>
                 <div class="workspace-path">
@@ -44,21 +45,22 @@
                 <time class="workspace-date" datetime="{{ $workspaceDate->toDateString() }}"><x-icon name="calendar" />{{ $workspaceDate->translatedFormat('j M Y') }}</time>
             </header>
 
+            <dialog id="workspace-drawer" class="ws-drawer" aria-label="Menu ruang kerja"></dialog>
             <aside id="sidebar" class="ws-sidebar" popover aria-label="Menu ruang kerja">
                 <div class="ws-brand-row">
                     <a class="ws-brand" href="{{ $home }}"><span class="ws-symbol" aria-hidden="true"></span><span>Todo <b>AI</b></span></a>
-                    <button type="button" class="ws-drawer-close" popovertarget="sidebar" popovertargetaction="hide" aria-label="Tutup menu" title="Tutup menu"><x-icon name="chevron-left" /></button>
+                    <button type="button" class="ws-drawer-close" data-close-menu popovertarget="sidebar" popovertargetaction="hide" aria-label="Tutup menu" title="Tutup menu"><x-icon name="x" /></button>
                 </div>
 
                 <nav aria-label="Navigasi utama" class="ws-nav">
                     @can('tasks.view')
                         <div class="ws-nav-group">
                             <p class="ws-nav-label">Pekerjaan</p>
-                            @foreach (['all' => ['Semua tugas', 'list-checks'], 'today' => ['Hari ini', 'sun'], 'upcoming' => ['Mendatang', 'upcoming'], 'inbox' => ['Kotak masuk', 'inbox']] as $view => [$label, $icon])
+                            @foreach (['today' => ['Hari ini', 'sun'], 'all' => ['Semua tugas', 'list-checks'], 'upcoming' => ['Mendatang', 'upcoming'], 'inbox' => ['Kotak masuk', 'inbox']] as $view => [$label, $icon])
                                 <a class="ws-nav-link" href="{{ route('tasks.index', ($view === 'all' ? [] : ['view' => $view]) + (isset($displayQuery['layout']) ? ['layout' => $displayQuery['layout']] : [])) }}"
                                     @if(request()->routeIs('tasks.index') && ! request()->filled('project') && ($agenda ?? 'all') === $view) aria-current="page" @endif><x-icon :name="$icon" />{{ $label }}</a>
                             @endforeach
-                            <a class="ws-nav-link" href="{{ route('projects.index') }}" @if(request()->routeIs('projects.*') || request()->filled('project')) aria-current="page" @endif><x-icon name="folder" />Proyek</a>
+                            <a class="ws-nav-link" href="{{ route('projects.index') }}" @if($isProjectPage) aria-current="page" @endif><x-icon name="folder" />Proyek</a>
                             <a class="ws-nav-link" href="{{ route('reports.weekly') }}" @if(request()->routeIs('reports.weekly')) aria-current="page" @endif><x-icon name="calendar" />Rangkuman mingguan</a>
                             <a class="ws-nav-link" href="{{ route('tasks.archive') }}" @if($isArchive) aria-current="page" @endif><x-icon name="inbox" />Arsip</a>
                         </div>
@@ -124,6 +126,9 @@
     @endauth
 
     <div id="toasts" role="status" aria-live="polite" class="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:inset-x-auto sm:right-6 sm:bottom-6 sm:items-end">
+        @if (session('completion_feedback'))
+            @include('tasks._completion_feedback', session('completion_feedback'))
+        @endif
         @if (session('status'))
             <div data-toast class="toast">{{ session('status') }}</div>
         @endif
